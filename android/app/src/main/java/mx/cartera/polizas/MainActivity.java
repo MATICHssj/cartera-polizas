@@ -15,8 +15,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
-import java.io.IOException;
-import java.io.InputStream;
+import java.io.ByteArrayInputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
@@ -66,15 +65,17 @@ public class MainActivity extends Activity {
                 if (!HOST.equals(u.getHost())) return null;
                 String path = u.getPath();
                 if (path == null || path.equals("/") || path.isEmpty()) path = "/index.html";
+                if (path.contains("..")) return notFound();
                 try {
-                    InputStream in = getAssets().open("www" + path);
-                    WebResourceResponse res = new WebResourceResponse(mime(path), "utf-8", in);
+                    byte[] data = Updater.get(MainActivity.this, path);
+                    if (data == null) return notFound();
+                    WebResourceResponse res = new WebResourceResponse(mime(path), "utf-8", new ByteArrayInputStream(data));
                     Map<String, String> h = new HashMap<>();
                     h.put("Cache-Control", "no-cache");
                     res.setResponseHeaders(h);
                     return res;
-                } catch (IOException e) {
-                    return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", new HashMap<>(), new java.io.ByteArrayInputStream(new byte[0]));
+                } catch (Exception e) {
+                    return notFound();
                 }
             }
         });
@@ -110,11 +111,16 @@ public class MainActivity extends Activity {
 
         String target = URL;
         if (getIntent() != null && getIntent().getBooleanExtra("avisos", false)) target = URL + "#avisos";
+        Updater.newSession();
         if (state != null) web.restoreState(state); else web.loadUrl(target);
     }
 
     boolean isOwn(Uri u) {
         return "https".equals(u.getScheme()) && HOST.equals(u.getHost());
+    }
+
+    static WebResourceResponse notFound() {
+        return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", new HashMap<>(), new ByteArrayInputStream(new byte[0]));
     }
 
     static String mime(String p) {

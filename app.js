@@ -720,7 +720,7 @@ $('#notifBtn').addEventListener('click',async()=>{
 /* ===== Inicio ===== */
 function applyCfg(){firma=cfg.firma||'';ALERTA=cfg.alerta||10;$('#firma').value=firma;$('#diasAl').value=ALERTA}
 (async()=>{
-  if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{})}
+  if(!window.AndroidApp&&'serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{})}
   try{
     await DB.open();
     cfg=(await DB.get('config','app'))||{};applyCfg();

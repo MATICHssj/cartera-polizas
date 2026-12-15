@@ -8,33 +8,29 @@ import android.os.Bundle;
 import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
-import android.webkit.WebResourceError;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 
 public class MainActivity extends Activity {
 
-    static final String HOST = "matichssj.github.io";
-    static final String PATH = "/cartera-polizas";
-    static final String URL = "https://" + HOST + PATH + "/index.html";
+    // La app va completa dentro del APK y se sirve desde esta dirección interna.
+    static final String HOST = "appassets.androidplatform.net";
+    static final String URL = "https://" + HOST + "/index.html";
     static final int FILE_REQ = 7;
 
     WebView web;
     ValueCallback<Uri[]> fileCb;
-
-    static final String OFFLINE =
-        "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>" +
-        "<body style='font-family:sans-serif;padding:32px;text-align:center'>" +
-        "<h2>Sin conexión</h2><p>La primera vez la app necesita internet para descargarse. " +
-        "Después funciona sin conexión.</p>" +
-        "<p><a href='" + URL + "' style='display:inline-block;padding:14px 22px;background:#ff4a1c;color:#fff;" +
-        "border-radius:10px;text-decoration:none;font-weight:bold'>Reintentar</a></p></body></html>";
 
     @Override
     protected void onCreate(Bundle state) {
@@ -65,9 +61,20 @@ public class MainActivity extends Activity {
             }
 
             @Override
-            public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
-                if (r.isForMainFrame()) {
-                    v.loadDataWithBaseURL("https://" + HOST + PATH + "/offline", OFFLINE, "text/html", "utf-8", null);
+            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                Uri u = r.getUrl();
+                if (!HOST.equals(u.getHost())) return null;
+                String path = u.getPath();
+                if (path == null || path.equals("/") || path.isEmpty()) path = "/index.html";
+                try {
+                    InputStream in = getAssets().open("www" + path);
+                    WebResourceResponse res = new WebResourceResponse(mime(path), "utf-8", in);
+                    Map<String, String> h = new HashMap<>();
+                    h.put("Cache-Control", "no-cache");
+                    res.setResponseHeaders(h);
+                    return res;
+                } catch (IOException e) {
+                    return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", new HashMap<>(), new java.io.ByteArrayInputStream(new byte[0]));
                 }
             }
         });
@@ -107,8 +114,18 @@ public class MainActivity extends Activity {
     }
 
     boolean isOwn(Uri u) {
-        return "https".equals(u.getScheme()) && HOST.equals(u.getHost())
-            && u.getPath() != null && u.getPath().startsWith(PATH);
+        return "https".equals(u.getScheme()) && HOST.equals(u.getHost());
+    }
+
+    static String mime(String p) {
+        p = p.toLowerCase();
+        if (p.endsWith(".html")) return "text/html";
+        if (p.endsWith(".js")) return "application/javascript";
+        if (p.endsWith(".css")) return "text/css";
+        if (p.endsWith(".png")) return "image/png";
+        if (p.endsWith(".json") || p.endsWith(".webmanifest")) return "application/json";
+        if (p.endsWith(".svg")) return "image/svg+xml";
+        return "application/octet-stream";
     }
 
     void openExternal(Uri u) {

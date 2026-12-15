@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ff4a1c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Cartera de pólizas</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Sofia+Sans+Condensed:wght@800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#120d0b);--ink:light-dark(#111,#f4eeea);--mut:light-dark(#6b6460,#a79b94);--line:light-dark(#e6e1dd,#2e2622);--soft:light-dark(#f6f3f1,#1d1714);--acc:#ff4a1c;--accink:light-dark(#c42e08,#ff7a55);--ok:light-dark(#1d7a46,#5fd194)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Instrument Sans",system-ui,sans-serif;overflow-x:clip;padding-bottom:84px}
+h1,h2,.big{font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;font-weight:800;line-height:1.05;margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;border-radius:10px;border:1.5px solid var(--ink);background:transparent;padding:0 16px;font-weight:600}
+button.pri{background:var(--ink);color:var(--bg)}
+button.acc{background:var(--acc);border-color:var(--acc);color:#fff}
+button.ghost{border-color:var(--line)}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.wrap{max-width:900px;margin:0 auto;padding:0 16px}
+[hidden]{display:none!important}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header.top{background:var(--acc);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 0 16px}
+.ban{display:flex;gap:10px;align-items:center;justify-content:space-between;border-radius:14px;padding:10px 12px;margin-top:10px;background:var(--soft);font-size:14px;font-weight:600}
+.ban button{min-height:40px;flex:none}
+.ban.inst{background:var(--ink);color:var(--bg)}
+.ban.inst button{border-color:var(--bg);color:var(--bg)}
+header.top .wrap{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:flex-end;justify-content:space-between}
+header.top h1{font-size:clamp(30px,7vw,44px)}
+header.top p{margin:2px 0 0;opacity:.92;font-size:14px}
+.kpis{display:flex;gap:8px}
+.kpi{background:rgb(255 255 255/.16);border:0;color:#fff;border-radius:12px;padding:6px 12px;text-align:left;min-height:0;font-weight:500}
+.kpi .big{font-size:30px}
+.kpi span{display:block;font-size:12px;line-height:1.2}
+#status{font-size:14px;color:var(--mut);padding:8px 0 0}
+#status:empty{display:none}
+</style>
+<header class="top">
+  <div class="wrap">
+    <div><h1>Cartera de pólizas</h1><p id="hoy"></p></div>
+    <div class="kpis">
+      <button class="kpi" data-go="avisos"><div class="big" id="kUrg">–</div><span>vencen ≤10 días</span></button>
+      <button class="kpi" data-go="avisos"><div class="big" id="kVen">–</div><span>vencidas</span></button>
+      <button class="kpi" data-go="clientes"><div class="big" id="kTot">–</div><span>pólizas</span></button>
+    </div>
+  </div>
+</header>
+<div class="wrap"><div id="status"></div>
+  <div class="ban inst" id="banInst" hidden><span>Instala la app en tu celular para abrirla como cualquier otra app.</span><a id="banApk" class="lk" style="border-color:var(--bg);color:var(--bg);min-height:40px;flex:none" hidden>Descargar app</a><button id="banInstBtn">Instalar</button></div>
+  <div class="ban" id="banBak" hidden><span id="banBakTxt">Tus datos solo viven en este teléfono. Haz un respaldo.</span><button class="ghost" data-go="ajustes">Respaldar</button></div>
+</div>
+
+<style>
+main{padding:14px 0 10px}
+.sec{margin-bottom:14px;border:1.5px solid var(--line);border-radius:14px;overflow:hidden}
+.sec>summary{list-style:none;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 14px;cursor:pointer;min-height:52px;background:var(--soft)}
+.sec>summary::-webkit-details-marker{display:none}
+.sec>summary h2{font-size:22px}
+.sec>summary .n{font-weight:700;border-radius:20px;padding:2px 10px;background:var(--bg);font-size:14px}
+.sec.hot>summary{background:var(--acc);color:#fff}
+.sec.hot>summary .n{background:#fff;color:#c42e08}
+.sec>summary::after{content:"";width:10px;height:10px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);margin:-4px 4px 0 0;flex:none}
+.sec[open]>summary::after{transform:rotate(-135deg);margin-top:4px}
+.sec>summary .t{display:flex;align-items:center;gap:10px;flex:1}
+.rows{display:flex;flex-direction:column}
+.empty{padding:14px;color:var(--mut);font-size:15px}
+.r{display:flex;align-items:center;gap:10px;padding:10px 14px;border-top:1px solid var(--line);background:var(--bg)}
+.r:first-child{border-top:0}
+.r .main{flex:1;text-align:left;border:0;padding:0;min-height:44px;font-weight:400;border-radius:6px;display:flex;flex-direction:column;justify-content:center}
+.r .l1{font-weight:700;font-size:16px;line-height:1.25}
+.r .l2{color:var(--mut);font-size:14px;line-height:1.3}
+.r .l3{font-size:13px;font-weight:700}
+.r .side{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none}
+.r .side button{min-height:40px;font-size:14px;padding:0 12px}
+.st{font-weight:700;font-size:13px;white-space:nowrap}
+.st.ven,.st.urg{color:var(--accink)}
+.st.pro{color:var(--ink)}
+.st.ok,.st.sin{color:var(--mut);font-weight:500}
+.miss{color:var(--accink)}
+.ctc{color:var(--ok)}
+.pc{font-size:12px;font-weight:700;border-radius:6px;padding:1px 7px;white-space:nowrap;border:1.5px solid currentColor}
+.pc.paid{color:var(--ok)}
+.pc.part{color:light-dark(#9a5b00,#f2b54a)}
+.pc.none{color:var(--accink)}
+.pc.unk{color:var(--mut);border-style:dashed}
+.money{font-weight:700;font-size:14px;white-space:nowrap}
+.kgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.kbox{border:1.5px solid var(--line);border-radius:14px;padding:10px 12px}
+.kbox .big{font-size:clamp(22px,6vw,32px)}
+.kbox span{display:block;font-size:12px;color:var(--mut);line-height:1.2}
+.kbox.hot{background:var(--acc);border-color:var(--acc);color:#fff}
+.kbox.hot span{color:#fff}
+</style>
+<main class="wrap">
+  <style>
+  .welcome{border:1.5px solid var(--line);border-radius:18px;padding:20px 16px;margin-bottom:14px}
+  .welcome h2{font-size:30px;margin-bottom:6px}
+  .welcome p{margin:0 0 14px;color:var(--mut)}
+  .welcome .opts{display:grid;gap:8px}
+  .welcome .opts button{min-height:56px;text-align:left;display:flex;flex-direction:column;justify-content:center;padding:8px 14px}
+  .welcome .opts small{font-weight:400;font-size:13px;opacity:.8}
+  .allbtn{width:100%;border:0;border-top:1px solid var(--line);border-radius:0;min-height:48px;color:var(--accink)}
+  </style>
+  <section id="v-avisos">
+    <div class="welcome" id="welcome" hidden>
+      <h2>Empecemos</h2>
+      <p>La app está en ceros. Tus clientes y pólizas se guardan solo en este teléfono.</p>
+      <div class="opts">
+        <button class="acc" data-act="import">Importar mi Excel de clientes<small>Sube tu archivo .xlsx o .csv con la cartera</small></button>
+        <button class="ghost" data-act="nueva">Agregar un cliente a mano<small>Captura una póliza nueva</small></button>
+        <button class="ghost" data-act="restore">Restaurar un respaldo<small>Si ya tenías la app en otro teléfono</small></button>
+      </div>
+    </div>
+    <details class="sec hot" data-k="urg"><summary><span class="t"><h2 id="tUrg">Vencen en 10 días o menos</h2></span><span class="n" id="nUrg">0</span></summary><div class="rows" id="lUrg"></div><button class="allbtn" id="allUrg" hidden>Mandar recordatorio a todos, uno por uno</button></details>
+    <details class="sec" data-k="ven"><summary><span class="t"><h2>Ya vencidas</h2></span><span class="n" id="nVen">0</span></summary><div class="rows" id="lVen"></div></details>
+    <details class="sec" data-k="pro"><summary><span class="t"><h2>Próximos 30 días</h2></span><span class="n" id="nPro">0</span></summary><div class="rows" id="lPro"></div></details>
+  </section>
+
+  <style>
+  .sbar{position:sticky;top:0;z-index:3;background:var(--bg);padding:6px 0 10px}
+  .sbar input{width:100%;min-height:46px;border:1.5px solid var(--line);border-radius:12px;padding:0 14px;background:var(--bg);font-size:16px}
+  .chips{display:flex;gap:6px;overflow-x:auto;padding-top:8px}
+  .chips button{flex:none;min-height:36px;border-color:var(--line);font-size:14px;padding:0 12px}
+  .chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+  .cl{border:1.5px solid var(--line);border-radius:14px;margin-bottom:8px;overflow:hidden}
+  .cl>summary{list-style:none;display:flex;align-items:center;gap:12px;padding:10px 14px;cursor:pointer;min-height:56px}
+  .cl>summary::-webkit-details-marker{display:none}
+  .av{width:40px;height:40px;border-radius:50%;background:var(--soft);display:grid;place-items:center;font-weight:700;flex:none}
+  .cl[open]>summary{background:var(--soft)}
+  .cl .cn{flex:1}
+  .cl .cn b{display:block;line-height:1.25}
+  .cl .cn small{color:var(--mut);font-size:13px}
+  .letter{font-family:"Sofia Sans Condensed",sans-serif;font-weight:800;font-size:20px;color:var(--mut);margin:14px 4px 6px}
+  </style>
+  <section id="v-clientes" hidden>
+    <div class="sbar">
+      <input type="search" id="q" placeholder="Buscar cliente, póliza, auto, aseguradora…" aria-label="Buscar">
+      <div class="chips" id="chips"></div>
+    </div>
+    <div id="clList"></div>
+  </section>
+
+  <section id="v-pagos" hidden>
+    <div class="kgrid">
+      <div class="kbox hot"><div class="big" id="kSaldo">–</div><span>por cobrar a clientes</span></div>
+      <div class="kbox"><div class="big" id="kCom">–</div><span>comisiones por recibir</span></div>
+      <div class="kbox"><div class="big" id="kMes">–</div><span>cobrado este mes</span></div>
+    </div>
+    <details class="sec hot" data-k="saldo"><summary><span class="t"><h2>Clientes que deben</h2></span><span class="n" id="nSaldo">0</span></summary><div class="rows" id="lSaldo"></div></details>
+    <details class="sec" data-k="com"><summary><span class="t"><h2>Comisiones por recibir</h2></span><span class="n" id="nCom">0</span></summary><div class="rows" id="lCom"></div></details>
+    <details class="sec" data-k="unk"><summary><span class="t"><h2>Sin registro de pago</h2></span><span class="n" id="nUnk">0</span></summary><div class="rows" id="lUnk"></div></details>
+    <details class="sec" data-k="rec"><summary><span class="t"><h2>Pagos recientes</h2></span><span class="n" id="nRec">0</span></summary><div class="rows" id="lRec"></div></details>
+  </section>
+
+  <style>
+  .box{border:1.5px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+  .box h2{font-size:24px;margin-bottom:6px}
+  .box p{margin:0 0 10px;font-size:15px;color:var(--mut)}
+  .box input{min-height:46px;border:1.5px solid var(--line);border-radius:10px;padding:0 12px;width:100%;background:var(--bg);font-size:16px}
+  </style>
+  <section id="v-ajustes" hidden>
+    <div class="box" id="boxInst">
+      <h2>Instalar la app</h2>
+      <p id="instTxt">En Chrome toca "Instalar" y la app queda en tu pantalla de inicio, con su propio ícono, y funciona sin internet.</p>
+      <div class="big2">
+        <a class="lk full" id="apkBtn" style="background:var(--acc);border-color:var(--acc);color:#fff;min-height:52px" hidden>Descargar app para Android (APK)</a>
+        <button class="ghost full" id="instBtn">Instalar en este celular</button>
+      </div>
+    </div>
+    <div class="box">
+      <h2>Tus datos</h2>
+      <p>Todo se guarda solo en este teléfono. Haz un respaldo de vez en cuando y guárdalo en Drive o mándatelo por WhatsApp; si cambias de celular, lo restauras.</p>
+      <p id="bakInfo" style="font-weight:600;color:var(--ink)"></p>
+      <div class="big2">
+        <button class="pri full" id="bakShare">Respaldar y compartir (Drive, WhatsApp…)</button>
+        <button class="ghost" id="bakDown">Descargar respaldo</button>
+        <button class="ghost" data-act="restore">Restaurar respaldo</button>
+      </div>
+    </div>
+    <div class="box">
+      <h2>Excel</h2>
+      <p>Agrega muchos clientes de una vez desde un Excel, o saca toda tu cartera a Excel para revisarla o imprimirla.</p>
+      <div class="big2">
+        <button class="pri full" data-act="import">Importar clientes desde Excel</button>
+        <button class="ghost" id="xlsOut">Exportar cartera a Excel</button>
+        <button class="ghost" id="xlsTpl">Descargar plantilla</button>
+      </div>
+    </div>
+    <div class="box">
+      <h2>Avisos</h2>
+      <p>Con cuántos días de anticipación quieres que te avise.</p>
+      <input id="diasAl" type="number" min="1" max="60" inputmode="numeric" aria-label="Días de anticipación" style="max-width:120px">
+      <p style="margin-top:12px">Notificaciones en el celular: al abrir la app te avisa qué pólizas vencen; con la app instalada Chrome también puede avisarte en segundo plano una vez al día.</p>
+      <button class="pri" id="notifBtn">Activar notificaciones</button>
+      <p id="notifMsg" style="margin-top:8px"></p>
+      <p style="margin-top:12px">Para no depender de abrir la app, agrega los recordatorios a tu calendario:</p>
+      <button class="ghost" id="ics">Agregar alertas al calendario (.ics)</button>
+      <p id="icsMsg" style="margin-top:8px"></p>
+    </div>
+    <div class="box">
+      <h2>Firma de los mensajes</h2>
+      <p>Nombre con el que se firman los recordatorios.</p>
+      <input id="firma" value="" placeholder="Tu nombre" aria-label="Firma de los mensajes">
+    </div>
+    <div class="box">
+      <h2>Borrar todo</h2>
+      <p>Deja la app en ceros en este teléfono. Haz un respaldo antes.</p>
+      <button class="ghost" id="wipe" style="color:var(--accink)">Borrar todos los datos</button>
+    </div>
+  </section>
+</main>
+
+<style>
+nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:8;background:var(--bg);border-top:1.5px solid var(--line);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
+nav.tabs button{border:0;min-height:56px;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12px;font-weight:600;color:var(--mut);padding:0 4px;position:relative}
+nav.tabs svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+nav.tabs button[aria-current=page]{color:var(--ink);background:var(--soft)}
+nav.tabs button.add{color:#fff;background:var(--acc)}
+.badge{position:absolute;top:4px;left:calc(50% + 6px);background:var(--acc);color:#fff;border-radius:10px;font-size:11px;padding:0 6px;line-height:18px}
+.badge:empty{display:none}
+</style>
+<nav class="tabs" aria-label="Secciones">
+  <button data-go="avisos"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>Avisos<span class="badge" id="bdg"></span></button>
+  <button data-go="clientes"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>Clientes</button>
+  <button class="add" id="nueva"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Nueva</button>
+  <button data-go="pagos"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/></svg>Pagos<span class="badge" id="bdgPay"></span></button>
+  <button data-go="ajustes"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Ajustes</button>
+</nav>
+
+<style>
+.ov{position:fixed;inset:0;background:rgb(0 0 0/.5);display:none;align-items:flex-end;justify-content:center;z-index:10}
+.ov.on{display:flex}
+.sheet{background:var(--bg);width:min(640px,100%);max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:14px 16px calc(22px + env(safe-area-inset-bottom))}
+@media(min-width:700px){.ov{align-items:center}.sheet{border-radius:18px}}
+.shd{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:10px}
+.shd h2{font-size:26px}
+.x{border:0;min-width:44px;padding:0;font-size:22px;line-height:1}
+.pol{font-family:"Sofia Sans Condensed",sans-serif;font-weight:800;font-size:34px;letter-spacing:.02em;overflow-wrap:anywhere;line-height:1.05}
+.fstate{display:inline-block;font-weight:700;border-radius:8px;padding:4px 10px;margin:8px 0;background:var(--soft)}
+.fstate.ven,.fstate.urg{background:var(--acc);color:#fff}
+dl.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:10px 0;font-size:15px}
+dl.kv dt{color:var(--mut)}
+dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.big2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+.big2 button,.big2 a{min-height:52px}
+.big2 .full{grid-column:1/-1}
+.lk{display:flex;align-items:center;justify-content:center;border:1.5px solid var(--line);border-radius:10px;color:var(--ink);text-decoration:none;font-weight:600;padding:0 12px;text-align:center}
+.wa{background:#1fa855;border-color:#1fa855;color:#fff}
+.flist{list-style:none;padding:0;margin:6px 0;display:grid;gap:6px}
+.flist a{display:flex;align-items:center;min-height:44px;padding:0 12px;border:1.5px solid var(--line);border-radius:10px;color:var(--ink);text-decoration:none;font-weight:600;overflow-wrap:anywhere}
+.note{font-size:13px;color:var(--mut);margin:8px 0 0}
+.form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.form label{display:flex;flex-direction:column;font-size:13px;font-weight:600;color:var(--mut);gap:4px}
+.form label.w{grid-column:1/-1}
+.form input,.form select,.form textarea{min-height:44px;border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--bg);color:var(--ink);font-size:16px;font-weight:400}
+.form textarea{min-height:80px;resize:vertical}
+@media(max-width:480px){.form{grid-template-columns:minmax(0,1fr)}}
+.files{grid-column:1/-1;border:1.5px dashed var(--line);border-radius:12px;padding:12px}
+.files ul{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px}
+.files li{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.files li a{color:var(--ink);font-weight:600;overflow-wrap:anywhere}
+.files li button{min-height:36px;font-size:13px;border-color:var(--line)}
+.rowb{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.rowb button{flex:1 1 auto}
+#msgTxt{width:100%;min-height:200px;border:1.5px solid var(--line);border-radius:12px;padding:12px;background:var(--bg);font-size:16px;line-height:1.45}
+.pbox{border:1.5px solid var(--line);border-radius:14px;padding:12px;margin-top:12px}
+.pbox summary{cursor:pointer;min-height:28px}
+.phd{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
+.bar{height:12px;border-radius:6px;background:var(--soft);overflow:hidden;margin:6px 0}
+.bar i{display:block;height:100%;background:var(--ok);width:0}
+.plist{list-style:none;padding:0;margin:8px 0;display:grid;gap:6px}
+.plist li{display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid var(--line);padding-top:6px;font-size:14px}
+.plist li:first-child{border-top:0;padding-top:0}
+.plist li button{min-height:36px;min-width:36px;padding:0 10px;border-color:var(--line);font-size:13px}
+.qk{display:flex;gap:6px;flex-wrap:wrap;grid-column:1/-1}
+.qk button{min-height:38px;font-size:14px;border-color:var(--line);flex:1 1 auto}
+.imptbl{width:100%;border-collapse:collapse;font-size:13px;margin-top:10px}.imptbl td,.imptbl th{border-bottom:1px solid var(--line);padding:6px 4px;text-align:left;vertical-align:top}
+.toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:600;display:none;z-index:20;max-width:90vw}
+</style>
+
+<div class="ov" id="ovFicha" role="dialog" aria-modal="true" aria-labelledby="fiName">
+  <div class="sheet">
+    <div class="shd"><div><h2 id="fiName"></h2><div class="note" id="fiSub"></div></div><button class="x" data-close aria-label="Cerrar">✕</button></div>
+    <div class="note">Número de póliza</div>
+    <div class="pol" id="fiPol"></div>
+    <div class="fstate" id="fiState"></div>
+    <div class="big2">
+      <button class="acc full" id="fiMsg">Enviar recordatorio</button>
+      <a class="lk" id="fiTel">Llamar</a>
+      <button class="ghost" id="fiCopy">Copiar no. de póliza</button>
+      <button class="ghost" id="fiRenew">Ya renovó (+1 año)</button>
+      <button class="ghost" id="fiEdit">Editar datos</button>
+    </div>
+    <div class="pbox">
+      <div class="phd"><b>Pago del cliente</b><span class="pc" id="fiPayChip"></span></div>
+      <div class="bar"><i id="fiBar"></i></div>
+      <div class="note" id="fiPaySum"></div>
+      <ul class="plist" id="fiPagos"></ul>
+      <button class="pri" id="fiAddPay" style="width:100%">Registrar pago</button>
+    </div>
+    <div class="pbox">
+      <div class="phd"><b>Comisión</b><span class="pc" id="fiComChip"></span></div>
+      <div class="note" id="fiComSum"></div>
+      <ul class="plist" id="fiComs"></ul>
+      <button class="ghost" id="fiAddCom" style="width:100%">Registrar depósito de comisión</button>
+    </div>
+    <details class="pbox" id="fiHistBox"><summary><b>Años anteriores</b></summary><ul class="plist" id="fiHist"></ul></details>
+    <dl class="kv" id="fiKv"></dl>
+    <b>Archivos</b>
+    <ul class="flist" id="fiFiles"></ul>
+    <a class="lk" id="fiCal" target="_blank" rel="noopener" style="min-height:44px;margin-top:6px">Recordatorio en Google Calendar</a>
+  </div>
+</div>
+
+<div class="ov" id="ovEdit" role="dialog" aria-modal="true" aria-labelledby="edTitle">
+  <div class="sheet">
+    <div class="shd"><h2 id="edTitle">Póliza</h2><button class="x" data-close aria-label="Cerrar">✕</button></div>
+    <form class="form" id="fEdit">
+      <label class="w">Cliente *<input name="nombre" required autocomplete="off" list="dlCli"></label>
+      <label>Teléfono<input name="telefono" inputmode="tel" autocomplete="off"></label>
+      <label>Empresa<input name="empresa" autocomplete="off"></label>
+      <label>Aseguradora<input name="seguro" list="dlSeg" autocomplete="off"></label>
+      <label>Número de póliza<input name="poliza" autocomplete="off"></label>
+      <label>Tipo de seguro<input name="tipo" list="dlTipo" autocomplete="off"></label>
+      <label>Auto / descripción<input name="datos" autocomplete="off"></label>
+      <label>Fecha de renovación *<input name="renovacion" type="date" required></label>
+      <label>Estatus<select name="estatus"><option>Vigente</option><option>Espera de pago</option><option>Cancelada</option></select></label>
+      <label>Asesor<input name="asesor" list="dlAse" autocomplete="off"></label>
+      <label>Valor de la póliza ($)<input name="valor" inputmode="decimal" autocomplete="off"></label>
+      <label>% de comisión<input name="comPct" inputmode="decimal" autocomplete="off"></label>
+      <label>Comisión ($)<input name="comMonto" inputmode="decimal" autocomplete="off"></label>
+      <label>Comisión neta ($)<input name="comNeto" inputmode="decimal" autocomplete="off"></label>
+      <label class="w">Comentarios<textarea name="comentarios"></textarea></label>
+      <div class="files">
+        <b>Archivos de la póliza</b>
+        <ul id="fileList"></ul>
+        <input type="file" id="fileIn" accept="application/pdf,image/*" multiple aria-label="Subir archivo de la póliza">
+        <p class="note" id="fileNote">PDF o foto de la póliza, para tenerla a la mano.</p>
+      </div>
+    </form>
+    <div class="rowb"><button class="pri" id="edSave">Guardar</button><button class="ghost" data-close>Cancelar</button></div>
+    <div class="rowb" id="edExtra"><button class="ghost" id="edDup">Otra póliza de este cliente</button><button class="ghost" id="edDel" style="color:var(--accink)">Eliminar póliza</button></div>
+  </div>
+</div>
+<datalist id="dlSeg"><option>Axa</option><option>Qualitas</option><option>HDI</option><option>GNP</option><option>Banorte</option><option>Afirme</option><option>Latino</option><option>Chubb</option><option>Mapfre</option></datalist>
+<datalist id="dlTipo"><option>Auto</option><option>GMM</option><option>GMM Familiar</option><option>Vida</option><option>Inmueble</option><option>Bienes empresariales</option></datalist>
+<datalist id="dlAse"></datalist><datalist id="dlCli"></datalist>
+
+<div class="ov" id="ovMsg" role="dialog" aria-modal="true" aria-labelledby="msgTitle">
+  <div class="sheet">
+    <div class="shd"><h2 id="msgTitle">Mensaje para el cliente</h2><button class="x" data-close aria-label="Cerrar">✕</button></div>
+    <div class="chips" id="tplChips" style="padding:0 0 10px"></div>
+    <textarea id="msgTxt" aria-label="Mensaje"></textarea>
+    <p class="note" id="msgTel"></p>
+    <div class="big2">
+      <a class="lk wa" id="msgWa" target="_blank" rel="noopener">Abrir en WhatsApp</a>
+      <button class="pri" id="msgCopy">Copiar mensaje</button>
+      <button class="ghost full" id="msgDone">Marcar como contactado</button>
+      <button class="acc full" id="msgNext" hidden>Siguiente cliente</button>
+    </div>
+  </div>
+</div>
+
+<div class="ov" id="ovPay" role="dialog" aria-modal="true" aria-labelledby="payTitle">
+  <div class="sheet">
+    <div class="shd"><div><h2 id="payTitle">Registrar pago</h2><div class="note" id="paySub"></div></div><button class="x" data-close aria-label="Cerrar">✕</button></div>
+    <form class="form" id="fPay">
+      <div class="qk" id="payQk"></div>
+      <label>Fecha *<input name="fecha" type="date" required></label>
+      <label>Monto ($) *<input name="monto" inputmode="decimal" required autocomplete="off"></label>
+      <label id="payPctL">% del valor de la póliza<input name="pct" inputmode="decimal" autocomplete="off"></label>
+      <label id="payMetL">Forma de pago<select name="metodo"><option>Transferencia</option><option>Efectivo</option><option>Tarjeta</option><option>Depósito en banco</option><option>Domiciliado</option><option>Otro</option></select></label>
+      <label class="w">Nota<input name="nota" autocomplete="off" placeholder="Referencia, quién depositó, etc."></label>
+    </form>
+    <div class="rowb"><button class="pri" id="paySave">Guardar</button><button class="ghost" data-close>Cancelar</button></div>
+  </div>
+</div>
+
+<div class="ov" id="ovImp" role="dialog" aria-modal="true" aria-labelledby="impTitle">
+  <div class="sheet">
+    <div class="shd"><div><h2 id="impTitle">Importar clientes</h2><div class="note" id="impSub">Excel (.xlsx) o .csv. La primera fila debe tener los títulos de las columnas, como Nombre, Teléfono, Seguro, Póliza, Tipo, Datos, Renovación.</div></div><button class="x" data-close aria-label="Cerrar">✕</button></div>
+    <input type="file" id="impFile" accept=".xlsx,.xls,.csv,.json,application/json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" aria-label="Elegir archivo">
+    <div id="impPrev"></div>
+    <div class="rowb" id="impActs" hidden>
+      <button class="pri" id="impAdd">Agregar a mi cartera</button>
+      <button class="ghost" id="impRep">Reemplazar todo</button>
+    </div>
+  </div>
+</div>
+<input type="file" id="restFile" accept=".json,application/json" hidden>
+
+<div class="ov" id="ovConf" role="dialog" aria-modal="true" aria-labelledby="cfTitle">
+  <div class="sheet">
+    <h2 id="cfTitle">¿Seguro?</h2>
+    <p id="cfTxt"></p>
+    <div class="rowb"><button class="acc" id="cfYes">Sí</button><button class="ghost" data-close>Cancelar</button></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="xlsx.full.min.js" defer></script>
+<script src="app.js" defer></script>
+</body>
+</html>

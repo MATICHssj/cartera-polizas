@@ -1,0 +1,66 @@
+name: App Android (APK)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      KS_PASS: cartera-polizas-firma
+      KS_PATH: /tmp/firma.jks
+      VERSION_CODE: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      # La llave de firma se guarda en un borrador privado del repositorio (solo tú lo ves).
+      # Siempre debe ser la misma para que el teléfono acepte las actualizaciones del APK.
+      - name: Llave de firma
+        run: |
+          set -e
+          ID=$(gh api "repos/$REPO/releases" --jq '[.[] | select(.draft and .name=="llave-de-firma")][0].assets[0].id // empty')
+          if [ -n "$ID" ]; then
+            gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$ID" > "$KS_PATH"
+            echo "Usando la llave existente"
+          else
+            keytool -genkeypair -keystore "$KS_PATH" -alias cartera -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KS_PASS" -keypass "$KS_PASS" -dname "CN=Cartera de polizas, C=MX"
+            gh release create llave-de-firma "$KS_PATH" --repo "$REPO" --draft --title "llave-de-firma" \
+              --notes "No borrar: llave con la que se firma la app de Android. Sin ella las actualizaciones no se pueden instalar encima."
+            echo "Llave nueva creada"
+          fi
+
+      - name: Compilar APK
+        run: gradle -p android assembleRelease --no-daemon
+
+      - name: Publicar APK
+        run: |
+          set -e
+          cp android/app/build/outputs/apk/release/app-release.apk cartera-polizas.apk
+          gh release delete apk --repo "$REPO" --yes --cleanup-tag || true
+          gh release create apk cartera-polizas.apk --repo "$REPO" --target "$GITHUB_SHA" --latest \
+            --title "App Android v1.$VERSION_CODE" \
+            --notes "Descarga cartera-polizas.apk en tu celular Android y ábrelo para instalar la app."

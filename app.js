@@ -547,8 +547,13 @@ function openImport(){
 $('#impFile').addEventListener('change',async e=>{
   const f=e.target.files[0];if(!f)return;
   if(/\.json$/i.test(f.name)){close('#ovImp');restoreFrom(f);return}
-  if(!window.XLSX){toast('Cargando lector de Excel, intenta de nuevo');return}
   let rows;
+  if(/\.pdf$/i.test(f.name)||f.type==='application/pdf'){
+    $('#impPrev').innerHTML='<p class="note">Leyendo el PDF…</p>';
+    try{rows=await pdfRows(f)}catch(err){$('#impPrev').innerHTML='<p class="note">No se pudo leer el PDF. '+esc(err&&err.message||'')+'</p>';return}
+    if(!rows.length){$('#impPrev').innerHTML='<p class="note">Este PDF no tiene texto que se pueda leer (parece una imagen escaneada). Si tienes la cartera en Excel, impórtala desde ahí; si no, agrega los clientes con "+ Nueva".</p>';return}
+  }else{
+  if(!window.XLSX){toast('Cargando lector de Excel, intenta de nuevo');return}
   try{
     const buf=await f.arrayBuffer();let wb;
     if(/\.(csv|txt)$/i.test(f.name)||/csv|text/.test(f.type)){
@@ -557,7 +562,8 @@ $('#impFile').addEventListener('change',async e=>{
     }else wb=XLSX.read(buf,{type:'array',cellDates:false});
     const ws=wb.Sheets[wb.SheetNames[0]];
     rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''});
-  }catch{ $('#impPrev').innerHTML='<p class="note">No se pudo leer el archivo. Guárdalo como .xlsx o .csv e intenta de nuevo.</p>';return}
+  }catch{ $('#impPrev').innerHTML='<p class="note">No se pudo leer el archivo. Guárdalo como .xlsx, .csv o .pdf e intenta de nuevo.</p>';return}
+  }
   let hi=-1,map=[];
   for(let i=0;i<Math.min(10,rows.length);i++){const m=rows[i].map(mapHeader);if(m.filter(Boolean).length>=2&&m.includes('nombre')){hi=i;map=m;break}}
   if(hi<0){$('#impPrev').innerHTML='<p class="note">No encontré la columna de Nombre del cliente. Revisa que la primera fila tenga los títulos (puedes descargar la plantilla en Ajustes).</p>';return}
@@ -566,7 +572,7 @@ $('#impFile').addEventListener('change',async e=>{
   impRows=[];
   for(const r of rows.slice(hi+1)){
     const o={};map.forEach((f,k)=>{if(f&&r[k]!==''&&r[k]!==undefined)o[f]=r[k]});
-    if(!String(o.nombre||'').trim())continue;
+    if(!String(o.nombre||'').trim()||/^(total|subtotal|suma)\b/i.test(norm(o.nombre)))continue;
     const p={nombre:String(o.nombre).trim(),telefono:String(o.telefono??'').trim(),empresa:String(o.empresa??'').trim(),seguro:String(o.seguro??'').trim(),poliza:String(o.poliza??'').trim(),tipo:String(o.tipo??'').trim(),datos:String(o.datos??'').trim().replace(/,$/,''),estatus:String(o.estatus??'').trim()||'Vigente',renovacion:toISODate(o.renovacion),asesor:String(o.asesor??'').trim(),comentarios:String(o.comentarios??'').trim(),archivos:[],contactado:''};
     ['empresa','datos'].forEach(k=>{if(['na','n/a','-'].includes(norm(p[k])))p[k]=''});
     if(o.valor!==undefined)p.valor=num(o.valor);
@@ -589,6 +595,80 @@ $('#impFile').addEventListener('change',async e=>{
   $('#impAdd').textContent=P.length?`Agregar a mi cartera`:`Importar ${impRows.length} pólizas`;
   $('#impRep').hidden=!P.length;
 });
+/* ----- Lectura de PDF (tablas con texto) ----- */
+const WEB_BASE='https://matichssj.github.io/cartera-polizas/';
+function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>{s.remove();rej(new Error('no cargó '+src))};document.head.appendChild(s)})}
+async function loadPdfJs(){
+  if(!window.pdfjsLib){try{await loadScript('pdf.min.js')}catch{await loadScript(WEB_BASE+'pdf.min.js')}}
+  if(!window.pdfjsLib)throw new Error('No se pudo cargar el lector de PDF (revisa tu internet).');
+  if(!loadPdfJs.port){
+    let r=await fetch('pdf.worker.min.js').catch(()=>null);
+    if(!r||!r.ok)r=await fetch(WEB_BASE+'pdf.worker.min.js');
+    const url=URL.createObjectURL(new Blob([await r.text()],{type:'text/javascript'}));
+    loadPdfJs.port=new Worker(url);pdfjsLib.GlobalWorkerOptions.workerPort=loadPdfJs.port;
+  }
+}
+async function pdfRows(file){
+  await loadPdfJs();
+  const doc=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
+  const lines=[];
+  for(let n=1;n<=doc.numPages;n++){
+    const page=await doc.getPage(n);const tc=await page.getTextContent();
+    const items=tc.items.filter(it=>it.str&&it.str.trim()).map(it=>({s:it.str,x:it.transform[4],y:it.transform[5],w:it.width,h:Math.abs(it.transform[3])||Math.abs(it.height)||8}));
+    items.sort((a,b)=>b.y-a.y||a.x-b.x);
+    const pl=[];
+    for(const it of items){const L=pl.find(l=>Math.abs(l.y-it.y)<=Math.max(2.5,it.h*0.35));if(L)L.items.push(it);else pl.push({y:it.y,h:it.h,items:[it],page:n})}
+    pl.sort((a,b)=>b.y-a.y);
+    for(const L of pl){
+      L.items.sort((a,b)=>a.x-b.x);const cells=[];
+      for(const it of L.items){const c=cells[cells.length-1];const gap=c?it.x-(c.x1):99;if(c&&gap<Math.max(3,it.h*0.45)){c.s+=(gap>0.8?' ':'')+it.s;c.x1=it.x+it.w}else cells.push({s:it.s,x0:it.x,x1:it.x+it.w})}
+      cells.forEach(c=>c.s=c.s.replace(/\s+/g,' ').trim());
+      lines.push({y:L.y,h:L.h,page:L.page,cells:cells.filter(c=>c.s)});
+    }
+  }
+  // Cada página puede traer su propio encabezado. Si la hoja era ancha, unas páginas traen las
+  // primeras columnas y otras el resto, con las filas a la misma altura: se unen por posición.
+  const isHead=cells=>{const m=cells.map(c=>mapHeader(c.s));const n=m.filter(Boolean).length;if(cells.some((c,k)=>!m[k]&&/\d{3,}/.test(c.s)))return false;return m.includes('nombre')?n>=2:n>=3};
+  const groups=[];let cur=null,prev=null;
+  for(const L of lines){
+    if(isHead(L.cells)){
+      const head=L.cells.map(c=>({s:c.s,cx:(c.x0+c.x1)/2}));const key=head.map(h=>norm(h.s)).join('|');
+      cur=groups.find(g=>g.key===key);if(!cur){cur={key,head,rows:[],pages:[]};groups.push(cur)}else cur.head=head;
+      cur.hasName=head.some(h=>mapHeader(h.s)==='nombre');prev=null;continue;
+    }
+    if(!cur)continue;
+    const head=cur.head,row=head.map(()=>'');
+    for(const c of L.cells){const cx=(c.x0+c.x1)/2;let k=0,bd=1e9;head.forEach((h,j)=>{const d=Math.abs(h.cx-cx);if(d<bd){bd=d;k=j}});row[k]=row[k]?row[k]+' '+c.s:c.s}
+    const filled=row.filter(Boolean).length;if(!filled)continue;
+    if(!cur.pages.includes(L.page))cur.pages.push(L.page);
+    if(cur.hasName){
+      const nameCol=head.findIndex(h=>mapHeader(h.s)==='nombre');
+      const near=prev&&prev.page===L.page&&Math.abs(prev.y-L.y)<L.h*1.9;
+      if(!row[nameCol]&&near&&filled<=2){row.forEach((v,k)=>{if(v)prev.row[k]=prev.row[k]?prev.row[k]+' '+v:v});prev.y=L.y;continue}
+      if(!row[nameCol]&&filled<2)continue;
+      const r={row,page:L.page,y:L.y,ext:{}};cur.rows.push(r);prev={row,y:L.y,page:L.page};
+    }else cur.rows.push({row,page:L.page,y:L.y});
+  }
+  const base=groups.find(g=>g.hasName);
+  if(!base){
+    if(!lines.length)return [];
+    throw new Error('No encontré los títulos de las columnas (Nombre, Póliza, Renovación…). Revisa que el PDF sea una tabla con encabezados.');
+  }
+  const extra=groups.filter(g=>g!==base);
+  for(const g of extra){
+    for(const r of g.rows){
+      const bp=base.pages[g.pages.indexOf(r.page)];if(bp===undefined)continue;
+      let best=null,bd=1e9;
+      for(const br of base.rows){if(br.page!==bp)continue;const d=br.y-r.y;if(d>=-3&&d<bd){bd=d;best=br}}
+      if(!best)continue;
+      const e=best.ext[g.key]||(best.ext[g.key]=g.head.map(()=>''));
+      r.row.forEach((v,k)=>{if(v)e[k]=e[k]?e[k]+' '+v:v});
+    }
+  }
+  const out=[[...base.head.map(h=>h.s),...extra.flatMap(g=>g.head.map(h=>h.s))]];
+  for(const r of base.rows)out.push([...r.row,...extra.flatMap(g=>r.ext[g.key]||g.head.map(()=>''))]);
+  return out;
+}
 const dupKey=p=>p.poliza?'p:'+norm(p.poliza):'n:'+norm(p.nombre)+'|'+norm(p.datos)+'|'+(p.renovacion||'');
 function isDup(p){const k=dupKey(p);return P.some(x=>dupKey(x)===k)}
 async function doImport(replace){

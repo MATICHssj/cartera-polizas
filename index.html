@@ -119,7 +119,7 @@ main{padding:14px 0 10px}
       <h2>Empecemos</h2>
       <p>La app está en ceros. Tus clientes y pólizas se guardan solo en este teléfono.</p>
       <div class="opts">
-        <button class="acc" data-act="import">Importar mi Excel de clientes<small>Sube tu archivo .xlsx o .csv con la cartera</small></button>
+        <button class="acc" data-act="import">Importar mi lista de clientes<small>Sube tu archivo de Excel, CSV o PDF con la cartera</small></button>
         <button class="ghost" data-act="nueva">Agregar un cliente a mano<small>Captura una póliza nueva</small></button>
         <button class="ghost" data-act="restore">Restaurar un respaldo<small>Si ya tenías la app en otro teléfono</small></button>
       </div>
@@ -194,7 +194,7 @@ main{padding:14px 0 10px}
       <h2>Excel</h2>
       <p>Agrega muchos clientes de una vez desde un Excel, o saca toda tu cartera a Excel para revisarla o imprimirla.</p>
       <div class="big2">
-        <button class="pri full" data-act="import">Importar clientes desde Excel</button>
+        <button class="pri full" data-act="import">Importar clientes (Excel o PDF)</button>
         <button class="ghost" id="xlsOut">Exportar cartera a Excel</button>
         <button class="ghost" id="xlsTpl">Descargar plantilla</button>
       </div>
@@ -391,8 +391,8 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
 
 <div class="ov" id="ovImp" role="dialog" aria-modal="true" aria-labelledby="impTitle">
   <div class="sheet">
-    <div class="shd"><div><h2 id="impTitle">Importar clientes</h2><div class="note" id="impSub">Excel (.xlsx) o .csv. La primera fila debe tener los títulos de las columnas, como Nombre, Teléfono, Seguro, Póliza, Tipo, Datos, Renovación.</div></div><button class="x" data-close aria-label="Cerrar">✕</button></div>
-    <input type="file" id="impFile" accept=".xlsx,.xls,.csv,.json,application/json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" aria-label="Elegir archivo">
+    <div class="shd"><div><h2 id="impTitle">Importar clientes</h2><div class="note" id="impSub">Excel (.xlsx), .csv o PDF. La primera fila debe tener los títulos de las columnas, como Nombre, Teléfono, Seguro, Póliza, Tipo, Datos, Renovación.</div></div><button class="x" data-close aria-label="Cerrar">✕</button></div>
+    <input type="file" id="impFile" accept=".xlsx,.xls,.csv,.pdf,.json,application/pdf,application/json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" aria-label="Elegir archivo">
     <div id="impPrev"></div>
     <div class="rowb" id="impActs" hidden>
       <button class="pri" id="impAdd">Agregar a mi cartera</button>

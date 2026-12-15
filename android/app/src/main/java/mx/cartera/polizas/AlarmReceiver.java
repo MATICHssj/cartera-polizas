@@ -34,7 +34,7 @@ public class AlarmReceiver extends BroadcastReceiver {
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(new Notification.BigTextStyle().bigText(body))
-            .setColor(0xFFFF4A1C)
+            .setColor(0xFF2563EB)
             .setAutoCancel(true)
             .setContentIntent(pi)
             .build();

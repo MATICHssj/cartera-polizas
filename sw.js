@@ -1,4 +1,4 @@
-const CACHE = 'cartera-v2';
+const CACHE = 'cartera-v3';
 const SHELL = ['./', './index.html', './app.js', './manifest.webmanifest', './xlsx.full.min.js', './icon-192.png', './icon-512.png', './icon-maskable.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

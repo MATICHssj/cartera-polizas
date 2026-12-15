@@ -18,7 +18,7 @@ import java.util.Set;
  * los datos guardados nunca cambian de lugar.
  */
 public class Updater {
-    static final String REMOTE = "https://matichssj.github.io/cartera-polizas";
+    static final String REMOTE = "https://raw.githubusercontent.com/MATICHssj/cartera-polizas/main";
     // Archivos que cambian con las actualizaciones; los demás (iconos, lector de Excel) van dentro del APK.
     static final String[] LIVE = {"/index.html", "/app.js", "/manifest.webmanifest"};
     static final Set<String> tried = new HashSet<>();
@@ -36,7 +36,7 @@ public class Updater {
             boolean first;
             synchronized (Updater.class) { first = tried.add(path); }
             if (first) {
-                byte[] fresh = download(REMOTE + path + "?t=" + System.currentTimeMillis());
+                byte[] fresh = download(REMOTE + path);
                 if (fresh != null && fresh.length > 0 && looksValid(path, fresh)) {
                     File dir = cache.getParentFile();
                     if (dir != null) dir.mkdirs();
@@ -66,6 +66,7 @@ public class Updater {
             con.setConnectTimeout(3500);
             con.setReadTimeout(6000);
             con.setUseCaches(false);
+            con.setRequestProperty("Cache-Control", "no-cache");
             if (con.getResponseCode() != 200) return null;
             return read(con.getInputStream());
         } catch (Exception e) {

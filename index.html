@@ -120,11 +120,12 @@ main{padding:14px 0 10px}
       <p>La app está en ceros. Tus clientes y pólizas se guardan solo en este teléfono.</p>
       <div class="opts">
         <button class="acc" data-act="import">Importar mi lista de clientes<small>Sube tu archivo de Excel, CSV o PDF con la cartera</small></button>
-        <button class="ghost" data-act="nueva">Agregar un cliente a mano<small>Captura una póliza nueva</small></button>
+        <button class="ghost" data-act="nueva">Agregar una póliza<small>Sube el PDF o una foto y se llena sola</small></button>
         <button class="ghost" data-act="restore">Restaurar un respaldo<small>Si ya tenías la app en otro teléfono</small></button>
       </div>
     </div>
     <details class="sec hot" data-k="urg"><summary><span class="t"><h2 id="tUrg">Vencen en 10 días o menos</h2></span><span class="n" id="nUrg">0</span></summary><div class="rows" id="lUrg"></div><button class="allbtn" id="allUrg" hidden>Mandar recordatorio a todos, uno por uno</button></details>
+    <details class="sec" data-k="coma" hidden><summary><span class="t"><h2>Comisiones por cobrar</h2></span><span class="n" id="nComA">0</span></summary><div class="rows" id="lComA"></div></details>
     <details class="sec" data-k="ven"><summary><span class="t"><h2>Ya vencidas</h2></span><span class="n" id="nVen">0</span></summary><div class="rows" id="lVen"></div></details>
     <details class="sec" data-k="pro"><summary><span class="t"><h2>Próximos 30 días</h2></span><span class="n" id="nPro">0</span></summary><div class="rows" id="lPro"></div></details>
   </section>
@@ -148,19 +149,28 @@ main{padding:14px 0 10px}
   <section id="v-clientes" hidden>
     <div class="sbar">
       <input type="search" id="q" placeholder="Buscar cliente, póliza, auto, aseguradora…" aria-label="Buscar">
-      <div class="chips" id="chips"></div>
     </div>
+    <div class="fils" id="fils">
+      <select id="fAse" data-fil="ase" aria-label="Filtrar por asesor"></select>
+      <select id="fRam" data-fil="ram" aria-label="Filtrar por tipo de seguro"></select>
+      <select id="fSeg" data-fil="seg" aria-label="Filtrar por aseguradora"></select>
+      <select id="fPag" data-fil="pag" aria-label="Filtrar por pago"></select>
+      <select id="fVen" data-fil="ven" aria-label="Filtrar por vencimiento"></select>
+      <select id="fForma" data-fil="forma" aria-label="Filtrar por forma de pago"></select>
+    </div>
+    <div class="filr"><span id="filInfo" aria-live="polite"></span><button class="ghost" id="filClr" hidden>Quitar filtros</button></div>
     <div id="clList"></div>
   </section>
 
   <section id="v-pagos" hidden>
+    <label class="pagl" id="pagAseL" hidden><select id="pagAse" aria-label="Ver pagos de un asesor"></select></label>
     <div class="kgrid">
       <div class="kbox hot"><div class="big" id="kSaldo">–</div><span>por cobrar a clientes</span></div>
       <div class="kbox"><div class="big" id="kCom">–</div><span>comisiones por recibir</span></div>
       <div class="kbox"><div class="big" id="kMes">–</div><span>cobrado este mes</span></div>
     </div>
     <details class="sec hot" data-k="saldo"><summary><span class="t"><h2>Clientes que deben</h2></span><span class="n" id="nSaldo">0</span></summary><div class="rows" id="lSaldo"></div></details>
-    <details class="sec" data-k="com"><summary><span class="t"><h2>Comisiones por recibir</h2></span><span class="n" id="nCom">0</span></summary><div class="rows" id="lCom"></div></details>
+    <details class="sec" data-k="com"><summary><span class="t"><h2>Comisiones por recibir</h2></span><span class="n" id="nCom">0</span></summary><div class="rows" id="lCom"></div><div class="pedir" id="pedir"></div></details>
     <details class="sec" data-k="unk"><summary><span class="t"><h2>Sin registro de pago</h2></span><span class="n" id="nUnk">0</span></summary><div class="rows" id="lUnk"></div></details>
     <details class="sec" data-k="rec"><summary><span class="t"><h2>Pagos recientes</h2></span><span class="n" id="nRec">0</span></summary><div class="rows" id="lRec"></div></details>
   </section>
@@ -308,6 +318,7 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
       <div class="phd"><b>Pago del cliente</b><span class="pc" id="fiPayChip"></span></div>
       <div class="bar"><i id="fiBar"></i></div>
       <div class="note" id="fiPaySum"></div>
+      <ul class="plist" id="fiCuotas"></ul>
       <ul class="plist" id="fiPagos"></ul>
       <button class="pri" id="fiAddPay" style="width:100%">Registrar pago</button>
     </div>
@@ -328,6 +339,11 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
 <div class="ov" id="ovEdit" role="dialog" aria-modal="true" aria-labelledby="edTitle">
   <div class="sheet">
     <div class="shd"><h2 id="edTitle">Póliza</h2><button class="x" data-close aria-label="Cerrar">✕</button></div>
+    <div class="autob">
+      <button type="button" class="acc" id="autoBtn">Subir póliza y llenar los datos</button>
+      <input type="file" id="autoIn" accept="application/pdf,image/*" hidden>
+      <div id="autoMsg" aria-live="polite"></div>
+    </div>
     <form class="form" id="fEdit">
       <label class="w">Cliente *<input name="nombre" required autocomplete="off" list="dlCli"></label>
       <label>Teléfono<input name="telefono" inputmode="tel" autocomplete="off"></label>
@@ -343,6 +359,13 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
       <label>% de comisión<input name="comPct" inputmode="decimal" autocomplete="off"></label>
       <label>Comisión ($)<input name="comMonto" inputmode="decimal" autocomplete="off"></label>
       <label>Comisión neta ($)<input name="comNeto" inputmode="decimal" autocomplete="off"></label>
+      <label class="w">Forma de pago<select name="formaPago"><option>Contado</option><option>Mensual</option><option>Bimestral</option><option>Trimestral</option><option>Cuatrimestral</option><option>Semestral</option></select></label>
+      <div class="plz" id="plazosBox" hidden>
+        <label><span id="cuMontoT">Pago de cada mes ($)</span><input name="cuotaMonto" inputmode="decimal" autocomplete="off"></label>
+        <label><span id="cuComT">Comisión de cada mes ($)</span><input name="cuotaCom" inputmode="decimal" autocomplete="off"></label>
+        <label class="w">Recordarme cobrar la comisión desde<input name="comDesde" type="date"></label>
+        <p class="note">El valor y la comisión de arriba son de todo el año. Si lo que tenías capturado era de un solo pago, escríbelo aquí y el total se corrige solo.</p>
+      </div>
       <label class="w">Comentarios<textarea name="comentarios"></textarea></label>
       <div class="files">
         <b>Archivos de la póliza</b>
@@ -381,6 +404,7 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
       <div class="qk" id="payQk"></div>
       <label>Fecha *<input name="fecha" type="date" required></label>
       <label>Monto ($) *<input name="monto" inputmode="decimal" required autocomplete="off"></label>
+      <label class="w" id="payCuL" hidden>Mes que corresponde<select name="cuota"></select></label>
       <label id="payPctL">% del valor de la póliza<input name="pct" inputmode="decimal" autocomplete="off"></label>
       <label id="payMetL">Forma de pago<select name="metodo"><option>Transferencia</option><option>Efectivo</option><option>Tarjeta</option><option>Depósito en banco</option><option>Domiciliado</option><option>Otro</option></select></label>
       <label class="w">Nota<input name="nota" autocomplete="off" placeholder="Referencia, quién depositó, etc."></label>
@@ -462,6 +486,31 @@ nav.tabs button.add{background:var(--grad);box-shadow:0 6px 16px rgb(37 99 235/.
 .lk{background:var(--card);border-color:var(--line)}
 .toast{border-radius:14px;box-shadow:0 10px 30px rgb(15 23 42/.3)}
 #apkBtn{background:var(--grad)!important;border:0!important}
+.fils{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+@media(max-width:480px){.fils{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.fils select,.pagl select{width:100%;min-height:44px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font-size:16px;font-weight:600;padding:0 10px;text-overflow:ellipsis}
+.fils select.on,.pagl select.on{border-color:var(--acc);background:var(--soft);color:var(--accink);box-shadow:inset 0 0 0 1px var(--acc)}
+.pagl{display:block;margin-bottom:12px}
+.filr{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;margin-top:6px;font-size:14px;color:var(--mut);font-weight:600}
+.filr button{min-height:40px;font-size:14px}
+.pedir{display:grid;gap:8px;padding:12px 14px;border-top:1px solid var(--line)}.pedir:empty{display:none}
+.autob{margin-bottom:14px;padding:12px;border-radius:16px;background:var(--soft)}
+.autob button.acc{width:100%;min-height:52px}
+#autoMsg{font-size:14px;margin-top:10px;overflow-wrap:anywhere}#autoMsg:empty{display:none}#autoMsg button{display:block;margin-top:8px}
+.form .auto{border-color:var(--ok);box-shadow:inset 0 0 0 1px var(--ok)}
+.plz{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:end;padding:12px;border-radius:14px;background:var(--soft)}
+.plz .note{grid-column:1/-1;margin:0}
+#fiCuotas .tg{display:flex;gap:6px;flex:none}
+#fiCuotas li button{min-height:40px;border-radius:10px;background:var(--card)}
+#fiCuotas li button[aria-pressed=true]{color:var(--ok);border-color:var(--ok)}
+#fiCuotas li.dim{color:var(--mut)}#fiCuotas b::first-letter{text-transform:uppercase}
+.r .main{overflow-wrap:anywhere}
+.toast button{background:none;border:0;color:inherit;text-decoration:underline;min-height:32px;padding:0 0 0 14px}
+#fiName{overflow-wrap:anywhere}
+.toast{width:max-content}
+.files input[type=file]{width:100%;max-width:100%}
+.sheet{padding-top:0}.sheet .shd{position:sticky;top:0;z-index:2;background:var(--card);margin:0 -16px 6px;padding:14px 16px 8px}
+#ovConf .sheet{padding-top:18px}
 </style>
 <script src="xlsx.full.min.js" defer></script>
 <script src="app.js" defer></script>

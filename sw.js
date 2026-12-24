@@ -1,4 +1,4 @@
-const CACHE = 'cartera-v4';
+const CACHE = 'cartera-v5';
 const SHELL = ['./', './index.html', './app.js', './manifest.webmanifest', './xlsx.full.min.js', './icon-192.png', './icon-512.png', './icon-maskable.png', './apple-touch-icon.png', './pdf.min.js', './pdf.worker.min.js'];
 
 self.addEventListener('install', e => {
@@ -52,9 +52,10 @@ async function revisar() {
     const n = Math.round((new Date(y, m - 1, d) - hoy) / 864e5);
     return n >= 0 && n <= dias;
   });
-  if (!due.length) return;
-  await self.registration.showNotification(`${due.length} póliza${due.length > 1 ? 's' : ''} por renovar`, {
-    body: due.slice(0, 4).map(p => `${p.nombre}${p.datos ? ' – ' + p.datos : ''}`).join('\n'),
+  const coms = (cfg.comAvisos || []).filter(x => x.f <= iso(hoy));
+  if (!due.length && !coms.length) return;
+  await self.registration.showNotification([due.length ? `${due.length} póliza${due.length > 1 ? 's' : ''} por renovar` : '', coms.length ? `${coms.length} comisi${coms.length > 1 ? 'ones' : 'ón'} por cobrar` : ''].filter(Boolean).join(' y '), {
+    body: [...due.slice(0, 4).map(p => `${p.nombre}${p.datos ? ' – ' + p.datos : ''}`), ...coms.slice(0, 3).map(x => `Comisión: ${x.n}`)].join('\n'),
     icon: 'icon-192.png', badge: 'icon-192.png', tag: 'renovaciones'
   });
   const w = db.transaction('config', 'readwrite').objectStore('config');

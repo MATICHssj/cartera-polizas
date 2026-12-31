@@ -1239,7 +1239,7 @@ $('#notifBtn').addEventListener('click',async()=>{
 /* ===== Cuenta y nube: la misma cartera en celular y computadora =====
    Todo se cifra aquí con una llave que solo abre la contraseña. El servidor guarda datos que no puede leer.
    La app sigue trabajando con lo guardado en el dispositivo; la nube se pone al día cuando hay internet. */
-const NUBE_URL='https://nube.local/nube';
+const NUBE_URL='https://polizor.floot.app/_api/nube';
 const TROZO=2000000,MAX_ARCH=15000000;
 let S=null; // {token,usuario,dk,rev,revs:{id:versión},pend:{id:n}}
 let nubeMsg='',nubeOcupada=false,nubeOtra=false,nubeT=0,nubeN=1;

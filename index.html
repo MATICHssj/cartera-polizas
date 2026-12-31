@@ -313,6 +313,7 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
       <button class="ghost" id="fiCopy">Copiar no. de póliza</button>
       <button class="ghost" id="fiRenew">Ya renovó (+1 año)</button>
       <button class="ghost" id="fiEdit">Editar datos</button>
+      <button class="ghost full" id="fiOtra">+ Otra póliza de este cliente</button>
     </div>
     <div class="pbox">
       <div class="phd"><b>Pago del cliente</b><span class="pc" id="fiPayChip"></span></div>
@@ -342,6 +343,7 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
     <div class="autob">
       <button type="button" class="acc" id="autoBtn">Subir póliza y llenar los datos</button>
       <input type="file" id="autoIn" accept="application/pdf,image/*" hidden>
+      <div class="note" id="autoRef"></div>
       <div id="autoMsg" aria-live="polite"></div>
     </div>
     <form class="form" id="fEdit">
@@ -351,15 +353,36 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
       <label>Aseguradora<input name="seguro" list="dlSeg" autocomplete="off"></label>
       <label>Número de póliza<input name="poliza" autocomplete="off"></label>
       <label>Tipo de seguro<input name="tipo" list="dlTipo" autocomplete="off"></label>
-      <label>Auto / descripción<input name="datos" autocomplete="off"></label>
-      <label>Fecha de renovación *<input name="renovacion" type="date" required></label>
+      <label><span id="datosT">Descripción</span><input name="datos" autocomplete="off"></label>
+      <div class="plz" data-cl="auto" hidden>
+        <label>Año<input name="anio" inputmode="numeric" autocomplete="off"></label>
+        <label>Placas<input name="placas" autocomplete="off"></label>
+        <label class="w">No. de serie<input name="serie" autocomplete="off"></label>
+        <label>No. de motor<input name="motor" autocomplete="off"></label>
+        <label>Uso<input name="uso" autocomplete="off"></label>
+      </div>
+      <div class="plz" data-cl="inmueble" hidden>
+        <label class="w">Dirección del inmueble<textarea name="direccion" style="min-height:64px"></textarea></label>
+        <label class="w">Tipo de inmueble<input name="construccion" autocomplete="off"></label>
+      </div>
+      <div class="plz" data-cl="persona" hidden>
+        <b class="w">Personas aseguradas</b>
+        <div class="w" id="persList"></div>
+        <button type="button" class="ghost w" id="persAdd">+ Agregar persona</button>
+        <label>Deducible<input name="deducible" autocomplete="off"></label>
+        <label>Coaseguro<input name="coaseguro" autocomplete="off"></label>
+        <label class="w">Beneficiarios<input name="beneficiarios" autocomplete="off"></label>
+      </div>
+      <label class="w" data-cl="inmueble persona" hidden>Suma asegurada ($)<input name="suma" inputmode="decimal" autocomplete="off"></label>
+      <label>Vigencia desde<input name="vigDesde" type="date"></label>
+      <label>Vigencia hasta (renovación) *<input name="renovacion" type="date" required></label>
       <label>Estatus<select name="estatus"><option>Vigente</option><option>Espera de pago</option><option>Cancelada</option></select></label>
       <label>Asesor<input name="asesor" list="dlAse" autocomplete="off"></label>
       <label>Valor de la póliza ($)<input name="valor" inputmode="decimal" autocomplete="off"></label>
       <label>% de comisión<input name="comPct" inputmode="decimal" autocomplete="off"></label>
       <label>Comisión ($)<input name="comMonto" inputmode="decimal" autocomplete="off"></label>
       <label>Comisión neta ($)<input name="comNeto" inputmode="decimal" autocomplete="off"></label>
-      <label class="w">Forma de pago<select name="formaPago"><option>Contado</option><option>Mensual</option><option>Bimestral</option><option>Trimestral</option><option>Cuatrimestral</option><option>Semestral</option></select></label>
+      <label class="w">Periodicidad de pago<select name="formaPago"><option>Contado</option><option>Mensual</option><option>Bimestral</option><option>Trimestral</option><option>Cuatrimestral</option><option>Semestral</option></select></label>
       <div class="plz" id="plazosBox" hidden>
         <label><span id="cuMontoT">Pago de cada mes ($)</span><input name="cuotaMonto" inputmode="decimal" autocomplete="off"></label>
         <label><span id="cuComT">Comisión de cada mes ($)</span><input name="cuotaCom" inputmode="decimal" autocomplete="off"></label>
@@ -380,7 +403,7 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
 </div>
 <datalist id="dlSeg"><option>Axa</option><option>Qualitas</option><option>HDI</option><option>GNP</option><option>Banorte</option><option>Afirme</option><option>Latino</option><option>Chubb</option><option>Mapfre</option></datalist>
 <datalist id="dlTipo"><option>Auto</option><option>GMM</option><option>GMM Familiar</option><option>Vida</option><option>Inmueble</option><option>Bienes empresariales</option></datalist>
-<datalist id="dlAse"></datalist><datalist id="dlCli"></datalist>
+<datalist id="dlPar"><option>Titular</option><option>Cónyuge</option><option>Hijo</option><option>Hija</option><option>Padre</option><option>Madre</option></datalist><datalist id="dlAse"></datalist><datalist id="dlCli"></datalist>
 
 <div class="ov" id="ovMsg" role="dialog" aria-modal="true" aria-labelledby="msgTitle">
   <div class="sheet">
@@ -508,6 +531,11 @@ nav.tabs button.add{background:var(--grad);box-shadow:0 6px 16px rgb(37 99 235/.
 .toast button{background:none;border:0;color:inherit;text-decoration:underline;min-height:32px;padding:0 0 0 14px}
 #fiName{overflow-wrap:anywhere}
 .toast{width:max-content}
+#autoRef:empty{display:none}
+.plz .w{grid-column:1/-1}.plz b.w{font-size:15px}
+.pers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
+.pn{grid-column:1/-1;display:flex;gap:8px}.pn input{flex:1}.pn button{flex:none;min-width:44px;padding:0;background:var(--card);border-color:var(--line)}
+.cl .allbtn{font-size:15px;padding:8px 14px;overflow-wrap:anywhere}
 .files input[type=file]{width:100%;max-width:100%}
 .sheet{padding-top:0}.sheet .shd{position:sticky;top:0;z-index:2;background:var(--card);margin:0 -16px 6px;padding:14px 16px 8px}
 #ovConf .sheet{padding-top:18px}

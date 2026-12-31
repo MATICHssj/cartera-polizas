@@ -50,7 +50,7 @@ header.top p{margin:2px 0 0;opacity:.92;font-size:14px}
 </style>
 <header class="top">
   <div class="wrap">
-    <div><h1>Cartera de pólizas</h1><p id="hoy"></p></div>
+    <div><h1>Cartera de pólizas</h1><p id="hoy"></p><button class="nest" id="nubeEst" data-act="cuenta">Iniciar sesión</button></div>
     <div class="kpis">
       <button class="kpi" data-go="avisos"><div class="big" id="kUrg">–</div><span>vencen ≤10 días</span></button>
       <button class="kpi" data-go="avisos"><div class="big" id="kVen">–</div><span>vencidas</span></button>
@@ -60,7 +60,8 @@ header.top p{margin:2px 0 0;opacity:.92;font-size:14px}
 </header>
 <div class="wrap"><div id="status"></div>
   <div class="ban inst" id="banInst" hidden><span>Instala la app en tu celular para abrirla como cualquier otra app.</span><a id="banApk" class="lk" style="border-color:var(--bg);color:var(--bg);min-height:40px;flex:none" hidden>Descargar app</a><button id="banInstBtn">Instalar</button></div>
-  <div class="ban" id="banBak" hidden><span id="banBakTxt">Tus datos solo viven en este teléfono. Haz un respaldo.</span><button class="ghost" data-go="ajustes">Respaldar</button></div>
+  <div class="ban" id="banSes" hidden><span>Tu sesión terminó. Entra otra vez para seguir sincronizando.</span><button class="ghost" data-act="cuenta">Entrar</button></div>
+  <div class="ban" id="banBak" hidden><span id="banBakTxt">Tus datos solo viven en este teléfono. Haz un respaldo.</span><button class="ghost" data-act="cuenta">Iniciar sesión</button></div>
 </div>
 
 <style>
@@ -117,9 +118,10 @@ main{padding:14px 0 10px}
   <section id="v-avisos">
     <div class="welcome" id="welcome" hidden>
       <h2>Empecemos</h2>
-      <p>La app está en ceros. Tus clientes y pólizas se guardan solo en este teléfono.</p>
+      <p>La app está en ceros. Inicia sesión para ver la misma cartera en tu celular y en tu computadora.</p>
       <div class="opts">
-        <button class="acc" data-act="import">Importar mi lista de clientes<small>Sube tu archivo de Excel, CSV o PDF con la cartera</small></button>
+        <button class="acc" data-act="cuenta">Iniciar sesión o crear cuenta<small>Tu cartera en el celular y la computadora</small></button>
+        <button class="ghost" data-act="import">Importar mi lista de clientes<small>Sube tu archivo de Excel, CSV o PDF con la cartera</small></button>
         <button class="ghost" data-act="nueva">Agregar una póliza<small>Sube el PDF o una foto y se llena sola</small></button>
         <button class="ghost" data-act="restore">Restaurar un respaldo<small>Si ya tenías la app en otro teléfono</small></button>
       </div>
@@ -182,6 +184,36 @@ main{padding:14px 0 10px}
   .box input{min-height:46px;border:1.5px solid var(--line);border-radius:10px;padding:0 12px;width:100%;background:var(--bg);font-size:16px}
   </style>
   <section id="v-ajustes" hidden>
+    <div class="box" id="boxCta">
+      <div id="ctaIn">
+        <h2 id="ctaT">Iniciar sesión</h2>
+        <p>Entra con la misma cuenta en tu celular y en tu computadora, y verás la misma cartera en los dos.</p>
+        <form id="ctaForm" novalidate>
+          <label>Correo<input name="correo" type="email" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+          <label>Contraseña<input name="pass" type="password" autocomplete="current-password"></label>
+          <label id="ctaP2L" hidden>Repite la contraseña<input name="pass2" type="password" autocomplete="new-password"></label>
+          <label class="ck"><input type="checkbox" id="ctaVer">Ver contraseña</label>
+          <p id="ctaOjo" class="ojo" hidden>Anótala bien. Tus datos se cifran con ella y nadie más puede leerlos, así que no hay forma de recuperarla por correo. Si la olvidas, puedes cambiarla desde un dispositivo donde sigas con la sesión abierta.</p>
+          <p id="ctaErr" class="cerr" role="alert"></p>
+          <button class="acc" id="ctaGo" type="submit">Entrar</button>
+          <button class="ghost" id="ctaSwap" type="button">Crear una cuenta nueva</button>
+        </form>
+      </div>
+      <div id="ctaOn" hidden>
+        <h2>Tu cuenta</h2>
+        <p id="ctaQuien" style="font-weight:700;color:var(--ink);overflow-wrap:anywhere"></p>
+        <div class="big2"><button class="pri" id="ctaSync">Sincronizar ahora</button><button class="ghost" id="ctaOut">Cerrar sesión</button></div>
+        <details class="cpass"><summary>Cambiar contraseña</summary>
+          <form id="passForm" novalidate>
+            <label>Nueva contraseña<input name="n1" type="password" autocomplete="new-password"></label>
+            <label>Repítela<input name="n2" type="password" autocomplete="new-password"></label>
+            <p id="passErr" class="cerr" role="status"></p>
+            <button class="pri" type="submit">Cambiar contraseña</button>
+          </form>
+        </details>
+      </div>
+      <p id="ctaEst" aria-live="polite" style="margin:10px 0 0"></p>
+    </div>
     <div class="box" id="boxInst">
       <h2>Instalar la app</h2>
       <p id="instTxt">En Chrome toca "Instalar" y la app queda en tu pantalla de inicio, con su propio ícono, y funciona sin internet.</p>
@@ -191,8 +223,8 @@ main{padding:14px 0 10px}
       </div>
     </div>
     <div class="box">
-      <h2>Tus datos</h2>
-      <p>Todo se guarda solo en este teléfono. Haz un respaldo de vez en cuando y guárdalo en Drive o mándatelo por WhatsApp; si cambias de celular, lo restauras.</p>
+      <h2>Respaldo</h2>
+      <p>Una copia de toda tu cartera en un archivo, para guardarla en Drive o mandártela por WhatsApp. El archivo no va cifrado: no lo compartas.</p>
       <p id="bakInfo" style="font-weight:600;color:var(--ink)"></p>
       <div class="big2">
         <button class="pri full" id="bakShare">Respaldar y compartir (Drive, WhatsApp…)</button>
@@ -227,7 +259,7 @@ main{padding:14px 0 10px}
     </div>
     <div class="box">
       <h2>Borrar todo</h2>
-      <p>Deja la app en ceros en este teléfono. Haz un respaldo antes.</p>
+      <p>Deja la app en ceros. Si tienes la sesión iniciada, se borra también en tu cuenta. Haz un respaldo antes.</p>
       <button class="ghost" id="wipe" style="color:var(--accink)">Borrar todos los datos</button>
     </div>
   </section>
@@ -531,6 +563,32 @@ nav.tabs button.add{background:var(--grad);box-shadow:0 6px 16px rgb(37 99 235/.
 .toast button{background:none;border:0;color:inherit;text-decoration:underline;min-height:32px;padding:0 0 0 14px}
 #fiName{overflow-wrap:anywhere}
 .toast{width:max-content}
+main.wrap{padding-top:16px;padding-bottom:16px}
+.nest{background:rgb(255 255 255/.16);border:0;color:#fff;border-radius:20px;min-height:32px;padding:4px 14px;margin-top:8px;font-size:13px}
+#boxCta form{display:grid;gap:10px}
+#boxCta form label{display:grid;gap:4px;font-size:14px;font-weight:600;color:var(--mut)}
+#boxCta form .ck{display:flex;align-items:center;gap:10px;min-height:44px}#boxCta .ck input{width:22px;min-height:22px;height:22px;margin:0}
+#boxCta .ojo{background:var(--soft);border-radius:12px;padding:12px;margin:0;color:var(--ink);font-size:14px}
+#boxCta .cerr{margin:0;color:var(--red);font-weight:600;font-size:14px}#boxCta .cerr:empty,#ctaEst:empty{display:none}
+#passErr{color:var(--ink)!important}
+.cpass{margin-top:12px}.cpass summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;color:var(--accink)}
+/* computadora */
+@media(min-width:1000px){
+  body{padding:0 0 30px 216px}
+  .wrap{max-width:1180px;padding:0 28px}
+  header.top{border-radius:0 0 0 28px}
+  nav.tabs{top:0;right:auto;width:216px;grid-template-columns:1fr;align-content:start;gap:6px;padding:24px 14px;border-top:0;border-right:1px solid var(--line);box-shadow:none}
+  nav.tabs button{flex-direction:row;justify-content:flex-start;gap:12px;font-size:15px;padding:0 16px;min-height:50px}
+  nav.tabs button.add{order:-1;margin-bottom:10px}
+  .badge{position:static;margin-left:auto}
+  #v-avisos:not([hidden]),#v-pagos:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+  #v-avisos .welcome,#v-pagos .kgrid,#v-pagos .pagl{grid-column:1/-1;margin-bottom:0}
+  #v-avisos .sec,#v-pagos .sec{margin-bottom:0}
+  #v-ajustes:not([hidden]){columns:2;column-gap:16px}#v-ajustes .box{break-inside:avoid}
+  .fils{grid-template-columns:repeat(6,minmax(0,1fr))}.fils select{font-size:14px}
+  .sheet{width:min(820px,100%)}.toast{bottom:30px}
+  #clList .rows .r{padding-left:66px}
+}
 #autoRef:empty{display:none}
 .plz .w{grid-column:1/-1}.plz b.w{font-size:15px}
 .pers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}

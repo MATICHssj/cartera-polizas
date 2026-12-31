@@ -224,8 +224,8 @@ function render(){
   $('#welcome').hidden=!loaded||P.length>0;
   document.querySelectorAll('#v-avisos details.sec').forEach(d=>d.hidden=loaded&&(!P.length||(d.dataset.k==='coma'&&!cobMes.length)));
   const lb=cfg.ultimoRespaldo?Math.round((today()-parse(cfg.ultimoRespaldo))/864e5):null;
-  $('#banBak').hidden=!(loaded&&P.length&&(lb===null||lb>=14));
-  $('#banBakTxt').textContent=lb===null?'Tus datos solo viven en este teléfono. Haz tu primer respaldo.':`Tu último respaldo fue hace ${lb} días. Haz uno nuevo.`;
+  $('#banBak').hidden=!(loaded&&P.length&&!S&&(lb===null||lb>=14));
+  $('#banBakTxt').textContent=lb===null?'Tus datos solo viven en este dispositivo. Inicia sesión para guardarlos en tu cuenta.':`Tu último respaldo fue hace ${lb} días. Haz uno nuevo o inicia sesión.`;
   if(typeof syncApp==='function'&&loaded)syncApp();
   $('#bakInfo').textContent=`${P.length} póliza${P.length===1?'':'s'} guardadas. `+(cfg.ultimoRespaldo?`Último respaldo: ${fShort(parse(cfg.ultimoRespaldo))}.`:'Aún no haces ningún respaldo.');
 }
@@ -598,7 +598,7 @@ const DB={
   clear(s){return this.rq(this.st(s,'readwrite').clear())},
   putMany(s,arr){return new Promise((res,rej)=>{const t=this.db.transaction(s,'readwrite');const o=t.objectStore(s);arr.forEach(v=>o.put(v));t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}
 };
-async function setCfg(patch){cfg={...cfg,...patch};await DB.put('config',cfg,'app')}
+let setCfg=async patch=>{cfg={...cfg,...patch};await DB.put('config',cfg,'app')};
 let persistAsked=false;
 function askPersist(){if(persistAsked)return;persistAsked=true;try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch{}}
 
@@ -630,7 +630,8 @@ document.addEventListener('click',async e=>{
   const v=e.target.closest('[data-fview]'),sh=e.target.closest('[data-fshare]');
   if(!v&&!sh)return;
   const id=(v||sh).dataset[v?'fview':'fshare'];
-  const f=await DB.get('archivos',id).catch(()=>null);
+  let f=await DB.get('archivos',id).catch(()=>null);
+  if(!f&&S){toast('Bajando el archivo de tu cuenta…');f=await bajaArchivo(id).catch(()=>null);if(!f){toast('No se pudo bajar. Revisa tu internet; si se subió desde otro dispositivo, ábrelo ahí para que termine de subir.');return}}
   if(!f){toast('No se encontró el archivo en este teléfono');return}
   const file=new File([f.blob],f.name,{type:f.type||f.blob.type});
   if(sh){if(!(await shareFile(file,f.name))){downloadBlob(file,f.name);toast('Se descargó el archivo')}return}
@@ -643,6 +644,7 @@ document.addEventListener('click',async e=>{
 /* ===== Respaldo completo (.json) ===== */
 const toB64=blob=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(r.error);r.readAsDataURL(blob)});
 async function makeBackup(){
+  if(S)for(const p of P)for(const f of p.archivos||[])if(!(await DB.get('archivos',f.id)))await bajaArchivo(f.id).catch(()=>{});
   const arch=await DB.all('archivos');
   const archivos=[];for(const a of arch)archivos.push({id:a.id,name:a.name,type:a.type,data:await toB64(a.blob)});
   const {ultimoAviso,comAvisos,...conf}=cfg;
@@ -662,6 +664,7 @@ $('#bakDown').addEventListener('click',async()=>{
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-act]');if(!b)return;
   const a=b.dataset.act;
+  if(a==='cuenta'){go('ajustes');modoCta(false);$('#ctaForm').elements.correo.focus()}
   if(a==='import')openImport();else if(a==='nueva')openEdit(null);else if(a==='restore')$('#restFile').click();
 });
 $('#restFile').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(f)restoreFrom(f)});
@@ -669,7 +672,7 @@ async function restoreFrom(file){
   let data;
   try{data=JSON.parse(await file.text())}catch{toast('Ese archivo no es un respaldo válido');return}
   if(!data||data.app!=='cartera-polizas'||!Array.isArray(data.polizas)){toast('Ese archivo no es un respaldo de esta app');return}
-  confirmBox('¿Restaurar respaldo?',`El respaldo tiene ${data.polizas.length} pólizas (del ${new Date(data.exportado).toLocaleDateString('es-MX')}). Se reemplazará todo lo que hay ahora en este teléfono.`,'Sí, restaurar',async()=>{
+  confirmBox('¿Restaurar respaldo?',`El respaldo tiene ${data.polizas.length} pólizas (del ${new Date(data.exportado).toLocaleDateString('es-MX')}). Se reemplazará todo lo que hay ahora ${S?'en tu cuenta':'en este dispositivo'}.`,'Sí, restaurar',async()=>{
     await DB.clear('polizas');await DB.clear('archivos');
     const files=[];for(const a of data.archivos||[]){try{const blob=await (await fetch(a.data)).blob();files.push({id:a.id,name:a.name,type:a.type,blob})}catch{}}
     if(files.length)await DB.putMany('archivos',files);
@@ -1143,7 +1146,7 @@ $('#xlsTpl').addEventListener('click',async()=>{
 });
 
 /* ===== Borrar todo ===== */
-$('#wipe').addEventListener('click',()=>confirmBox('¿Borrar todos los datos?',`Se borrarán las ${P.length} pólizas, sus pagos y archivos de este teléfono. Si no tienes respaldo, no se pueden recuperar.`,'Sí, borrar todo',async()=>{
+$('#wipe').addEventListener('click',()=>confirmBox('¿Borrar todos los datos?',`Se borrarán las ${P.length} pólizas, sus pagos y archivos ${S?'de tu cuenta y de todos tus dispositivos':'de este dispositivo'}. Si no tienes respaldo, no se pueden recuperar.`,'Sí, borrar todo',async()=>{
   await DB.clear('polizas');await DB.clear('archivos');const {firma:f,alerta}=cfg;cfg={};await setCfg({firma:f||'',alerta:alerta||10});P=[];render();go('avisos');toast('La app quedó en ceros');
 }));
 
@@ -1233,6 +1236,193 @@ $('#notifBtn').addEventListener('click',async()=>{
   notify(true);
 });
 
+/* ===== Cuenta y nube: la misma cartera en celular y computadora =====
+   Todo se cifra aquí con una llave que solo abre la contraseña. El servidor guarda datos que no puede leer.
+   La app sigue trabajando con lo guardado en el dispositivo; la nube se pone al día cuando hay internet. */
+const NUBE_URL='https://nube.local/nube';
+const TROZO=2000000,MAX_ARCH=15000000;
+let S=null; // {token,usuario,dk,rev,revs:{id:versión},pend:{id:n}}
+let nubeMsg='',nubeOcupada=false,nubeOtra=false,nubeT=0,nubeN=1;
+const crudo={put:DB.put.bind(DB),del:DB.del.bind(DB),clear:DB.clear.bind(DB),putMany:DB.putMany.bind(DB)};
+const guardaS=()=>crudo.put('config',S,'nube');
+/* cada escritura local queda anotada como pendiente de subir */
+async function marca(ids){if(!S||!ids.length)return;for(const id of ids)S.pend[id]=nubeN++;await guardaS();pronto()}
+const PRE={polizas:'p:',archivos:'m:'};
+DB.put=async(s,v,k)=>{if(PRE[s])await marca([PRE[s]+v.id]);return crudo.put(s,v,k)};
+DB.del=async(s,k)=>{if(PRE[s])await marca([PRE[s]+k]);return crudo.del(s,k)};
+DB.putMany=async(s,a)=>{if(PRE[s])await marca(a.map(v=>PRE[s]+v.id));return crudo.putMany(s,a)};
+DB.clear=async s=>{if(PRE[s]&&S){const l=await DB.all(s);await marca([...l.map(v=>PRE[s]+v.id),...(s==='polizas'?l.flatMap(p=>(p.archivos||[]).map(f=>'m:'+f.id)):[])])}return crudo.clear(s)};
+/* cifrado */
+const b64=u=>{let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)};
+const deB64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+const hex=u=>[...u].map(x=>x.toString(16).padStart(2,'0')).join('');
+const txt8=s=>new TextEncoder().encode(s);
+const llaveDe=raw=>crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);
+async function cifra(k,bytes,id){const iv=crypto.getRandomValues(new Uint8Array(12)),c=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:txt8(id)},k,bytes)),o=new Uint8Array(12+c.length);o.set(iv);o.set(c,12);return b64(o)}
+async function descifra(k,t,id){const u=deB64(t);return new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:u.subarray(0,12),additionalData:txt8(id)},k,u.subarray(12)))}
+/* de la contraseña salen dos llaves: una abre los datos (nunca sale de aquí) y otra identifica ante el servidor */
+async function derivar(usuario,pass){
+  const base=await crypto.subtle.importKey('raw',txt8(pass.normalize('NFKC')),'PBKDF2',false,['deriveBits']);
+  const b=new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:txt8('cartera-polizas|'+usuario),iterations:400000},base,512));
+  return{kek:await llaveDe(b.slice(0,32)),clave:hex(b.slice(32))};
+}
+class NubeError extends Error{constructor(m,st){super(m);this.st=st}}
+async function api(o){
+  let r;try{r=await fetch(NUBE_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(o)})}catch{throw new NubeError('Sin conexión.',0)}
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new NubeError(j.error||'El servicio no respondió. Intenta más tarde.',r.status);
+  return j;
+}
+const limpia=o=>JSON.parse(JSON.stringify(o));
+/* une dos versiones de la misma póliza sin perder pagos, comisiones ni archivos de ninguna */
+function unir(gana,otra){
+  const n={...otra,...gana};
+  for(const k in otra)if((n[k]===''||n[k]===undefined||n[k]===0)&&otra[k])n[k]=otra[k];
+  for(const k of ['pagos','comisiones','archivos','historial']){
+    const a=gana[k]||[],b=otra[k]||[];
+    if(b.length){const ya=new Set(a.map(x=>k==='archivos'?x.id:JSON.stringify(x)));n[k]=[...a,...b.filter(x=>!ya.has(k==='archivos'?x.id:JSON.stringify(x)))]}
+    else if(k in gana)n[k]=gana[k];else delete n[k];
+  }
+  return n;
+}
+const appCfg=()=>({firma:cfg.firma||'',alerta:cfg.alerta||10});
+const setCfg0=setCfg;
+setCfg=async patch=>{const a=JSON.stringify(appCfg());await setCfg0(patch);if(S&&JSON.stringify(appCfg())!==a)await marca(['c:app'])};
+const leeDoc=async(k,d)=>JSON.parse(new TextDecoder().decode(await descifra(k,d.data,d.id)));
+/* aplica en el dispositivo un cambio que viene de la nube */
+async function aplica(k,d){
+  if(S.revs[d.id]===d.rev)return false;
+  const t=d.id.slice(0,2),id=d.id.slice(2),mio=d.id in S.pend;
+  if(t==='p:'){
+    const loc=await DB.get('polizas',id);
+    if(d.data===null){if(!mio||!loc)await crudo.del('polizas',id)}
+    else{const nub=await leeDoc(k,d);if(!mio)await crudo.put('polizas',nub);else if(loc)await crudo.put('polizas',unir(loc,nub))}
+  }else if(t==='m:'){if(d.data===null&&!mio)await crudo.del('archivos',id)}
+  else if(d.id==='c:app'&&d.data!==null&&!mio){await setCfg0(await leeDoc(k,d));applyCfg()}
+  S.revs[d.id]=d.rev;return true;
+}
+async function subeUno(k,id){
+  const t=id.slice(0,2),x=id.slice(2);
+  if(t==='p:'){const p=await DB.get('polizas',x);return p?cifra(k,txt8(JSON.stringify(p)),id):null}
+  if(t==='c:')return cifra(k,txt8(JSON.stringify(appCfg())),id);
+  const a=await DB.get('archivos',x);if(!a)return null;
+  if(a.blob.size>MAX_ARCH){toast(`"${a.name}" pesa más de 15 MB: se queda solo en este dispositivo`);return undefined}
+  const n=Math.max(1,Math.ceil(a.blob.size/TROZO));
+  for(let i=0;i<n;i++){const f=`f:${x}:${i}`;await api({op:'subir',token:S.token,docs:[{id:f,data:await cifra(k,new Uint8Array(await a.blob.slice(i*TROZO,(i+1)*TROZO).arrayBuffer()),f),base:0}]})}
+  return cifra(k,txt8(JSON.stringify({name:a.name,type:a.type,n})),id);
+}
+function pronto(){clearTimeout(nubeT);nubeT=setTimeout(sincroniza,1200);pintaNube()}
+async function sincroniza(){
+  if(!S||!S.token)return;if(nubeOcupada){nubeOtra=true;return}
+  nubeOcupada=true;nubeMsg='Sincronizando…';pintaNube();
+  try{
+    const k=await llaveDe(deB64(S.dk));
+    for(let v=0;v<5;v++){
+      let r,cambio=false;
+      do{r=await api({op:'traer',token:S.token,desde:S.rev});for(const d of r.docs)cambio=await aplica(k,d)||cambio;S.rev=r.rev;await guardaS()}while(r.mas);
+      if(cambio){P=await DB.all('polizas');render()}
+      const ids=Object.keys(S.pend).sort((a,b)=>(a[0]==='m')-(b[0]==='m'));if(!ids.length)break;
+      let lote=[],peso=0,choque=false;
+      const manda=async()=>{
+        if(!lote.length)return;const l=lote;lote=[];peso=0;
+        const x=await api({op:'subir',token:S.token,docs:l.map(({id,data})=>({id,data,base:S.revs[id]||0}))});
+        for(const g of x.guardados){S.revs[g.id]=g.rev;if(S.pend[g.id]===l.find(y=>y.id===g.id).n)delete S.pend[g.id]}
+        if(x.choques.length)choque=true;await guardaS();
+      };
+      for(const id of ids){
+        const n=S.pend[id];if(n===undefined)continue;const data=await subeUno(k,id);
+        if(data===undefined){delete S.pend[id];await guardaS();continue}
+        lote.push({id,data,n});peso+=(data||'').length;if(lote.length>=100||peso>1500000)await manda();
+      }
+      await manda();
+      if(!choque&&!Object.keys(S.pend).length)break;
+    }
+    nubeMsg='';
+  }catch(e){
+    if(!S)return;
+    if(e.st===401){S.token='';await guardaS();nubeMsg='Tu sesión terminó. Vuelve a entrar.'}
+    else nubeMsg=e.st===0?'Sin internet. Los cambios se suben cuando vuelva.':e instanceof NubeError?e.message:'No se pudo sincronizar.';
+  }finally{nubeOcupada=false;pintaNube();if(nubeOtra){nubeOtra=false;pronto()}}
+}
+/* archivo que está en la cuenta pero no en este dispositivo */
+async function bajaArchivo(id){
+  if(!S||!S.token)return null;
+  const k=await llaveDe(deB64(S.dk)),m=await api({op:'archivo',token:S.token,id:'m:'+id});if(!m.data)return null;
+  const {name,type,n}=await leeDoc(k,{id:'m:'+id,data:m.data}),parts=[];
+  for(let i=0;i<n;i++){const f=`f:${id}:${i}`,r=await api({op:'archivo',token:S.token,id:f});if(!r.data)return null;parts.push(await descifra(k,r.data,f))}
+  const a={id,name,type,blob:new Blob(parts,{type})};await crudo.put('archivos',a);return a;
+}
+async function entrarCuenta(usuario,pass,crear){
+  const {kek,clave}=await derivar(usuario,pass);let dk,r;
+  if(crear){dk=crypto.getRandomValues(new Uint8Array(32));r=await api({op:'crear',usuario,clave,llave:await cifra(kek,dk,'llave')})}
+  else{r=await api({op:'entrar',usuario,clave});dk=await descifra(kek,r.llave,'llave')}
+  if(S&&S.usuario===usuario&&S.dk===b64(dk)){S.token=r.token;await guardaS();nubeMsg='';return 0}
+  // primera vez en este dispositivo: junta lo que ya tenía con lo de la cuenta
+  const N={token:r.token,usuario,dk:b64(dk),rev:0,revs:{},pend:{}},k=await llaveDe(dk),nube=[],enM=new Set();let conf=null,t;
+  do{t=await api({op:'traer',token:r.token,desde:N.rev});for(const d of t.docs){N.revs[d.id]=d.rev;if(d.data===null)continue;if(d.id[0]==='p')nube.push(await leeDoc(k,d));else if(d.id[0]==='m')enM.add(d.id);else if(d.id==='c:app')conf=await leeDoc(k,d)}N.rev=t.rev}while(t.mas);
+  const loc=await DB.all('polizas'),arch=await DB.all('archivos'),sobran=[];let juntas=0;
+  for(const p of loc){
+    const i=nube.findIndex(x=>x.id===p.id||dupKey(x)===dupKey(p));
+    if(i<0){nube.push(p);N.pend['p:'+p.id]=nubeN++;continue}
+    const u=limpia({...unir(nube[i],p),id:nube[i].id});if(JSON.stringify(u)!==JSON.stringify(nube[i])){nube[i]=u;N.pend['p:'+u.id]=nubeN++}
+    if(p.id!==nube[i].id)sobran.push(p.id);juntas++;
+  }
+  for(const a of arch)if(!enM.has('m:'+a.id))N.pend['m:'+a.id]=nubeN++;
+  await crudo.putMany('polizas',nube);for(const id of sobran)await crudo.del('polizas',id);
+  if(conf)await setCfg0(conf);else N.pend['c:app']=nubeN++;
+  S=N;await guardaS();applyCfg();P=await DB.all('polizas');nubeMsg='';render();return juntas;
+}
+async function salirCuenta(){
+  await sincroniza();
+  const falta=S?Object.keys(S.pend).length:0;
+  confirmBox('¿Cerrar sesión?',falta?`OJO: hay ${falta} cambio${falta===1?'':'s'} que no se ha${falta===1?'':'n'} subido a tu cuenta y se perderá${falta===1?'':'n'}. Conéctate a internet y sincroniza antes de salir.`:'Tu cartera se quita de este dispositivo y sigue guardada en tu cuenta. Al volver a entrar la recuperas.',falta?'Salir y perderlos':'Cerrar sesión',async()=>{
+    const tk=S.token;S=null;clearTimeout(nubeT);await crudo.del('config','nube');await crudo.clear('polizas');await crudo.clear('archivos');
+    const {instOculto,notifPedido}=cfg;cfg={instOculto,notifPedido};await setCfg0({});applyCfg();P=[];nubeMsg='';render();pintaNube();
+    if(tk)api({op:'salir',token:tk}).catch(()=>{});toast('Sesión cerrada');
+  });
+}
+function pintaNube(){
+  const on=!!(S&&S.token),n=S?Object.keys(S.pend).length:0;
+  $('#ctaIn').hidden=on;$('#ctaOn').hidden=!on;
+  if(on)$('#ctaQuien').textContent=S.usuario;
+  const e=nubeMsg||(n?`${n} cambio${n===1?'':'s'} por subir.`:'Todo está al día en tu cuenta.');
+  $('#ctaEst').textContent=on?e:nubeMsg;
+  $('#nubeEst').textContent=on?(nubeOcupada?'Sincronizando…':nubeMsg?'Sin sincronizar':n?'Por subir':'Sincronizado'):S?'Vuelve a entrar':'Iniciar sesión';
+  $('#banSes').hidden=!(S&&!S.token);
+}
+/* formulario */
+let ctaCrear=false;
+function modoCta(c){
+  ctaCrear=c;$('#ctaT').textContent=c?'Crear cuenta':'Iniciar sesión';$('#ctaGo').textContent=c?'Crear cuenta':'Entrar';$('#ctaSwap').textContent=c?'Ya tengo cuenta':'Crear una cuenta nueva';
+  $('#ctaP2L').hidden=$('#ctaOjo').hidden=!c;$('#ctaForm').elements.pass.autocomplete=c?'new-password':'current-password';$('#ctaErr').textContent='';
+}
+$('#ctaSwap').addEventListener('click',()=>modoCta(!ctaCrear));
+$('#ctaVer').addEventListener('change',e=>{for(const k of ['pass','pass2'])$('#ctaForm').elements[k].type=e.target.checked?'text':'password'});
+$('#ctaForm').addEventListener('submit',async e=>{
+  e.preventDefault();const f=e.target.elements,u=f.correo.value.trim().toLowerCase(),p=f.pass.value,er=$('#ctaErr'),c=ctaCrear;
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u)){er.textContent='Escribe un correo válido.';return}
+  if(c&&p.length<8){er.textContent='La contraseña debe tener al menos 8 caracteres.';return}
+  if(c&&p!==f.pass2.value){er.textContent='Las contraseñas no son iguales.';return}
+  if(!p){er.textContent='Escribe tu contraseña.';return}
+  if(S&&S.usuario!==u){er.textContent=`En este dispositivo hay una cartera de ${S.usuario}. Entra con ese correo.`;return}
+  er.textContent=c?'Creando tu cuenta…':'Entrando…';$('#ctaGo').disabled=true;
+  try{const j=await entrarCuenta(u,p,c);e.target.reset();for(const k of ['pass','pass2'])f[k].type='password';er.textContent='';toast(c?'Cuenta creada':`Listo, ya entraste${j?`. Junté ${j} pólizas que estaban repetidas`:''}`);sincroniza()}
+  catch(x){er.textContent=x instanceof NubeError?(x.st===0?'No hay conexión con el servicio. Revisa tu internet.':x.message):'No se pudo abrir la cuenta.'}
+  finally{$('#ctaGo').disabled=false;pintaNube()}
+});
+$('#ctaSync').addEventListener('click',sincroniza);$('#ctaOut').addEventListener('click',salirCuenta);
+$('#passForm').addEventListener('submit',async e=>{
+  e.preventDefault();const f=e.target.elements,er=$('#passErr');
+  if(f.n1.value.length<8){er.textContent='Debe tener al menos 8 caracteres.';return}
+  if(f.n1.value!==f.n2.value){er.textContent='Las contraseñas no son iguales.';return}
+  er.textContent='Cambiando…';
+  try{const {kek,clave}=await derivar(S.usuario,f.n1.value);await api({op:'cambiar',token:S.token,nueva:clave,llave:await cifra(kek,deB64(S.dk),'llave')});e.target.reset();er.textContent='Listo. En tus otros dispositivos tendrás que entrar con la nueva.'}
+  catch(x){er.textContent=x instanceof NubeError?x.message:'No se pudo cambiar.'}
+});
+window.addEventListener('online',()=>sincroniza());window.addEventListener('focus',()=>{if(Date.now()-(sincroniza.t||0)>20000){sincroniza.t=Date.now();sincroniza()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)sincroniza();else if(S&&Object.keys(S.pend).length){clearTimeout(nubeT);sincroniza()}});
+async function abreNube(){S=(await DB.get('config','nube'))||null;if(S)nubeN=Math.max(0,...Object.values(S.pend))+1;modoCta(false);pintaNube();if(S)sincroniza()}
+
 /* ===== Inicio ===== */
 function applyCfg(){firma=cfg.firma||'';ALERTA=cfg.alerta||10;$('#firma').value=firma;$('#diasAl').value=ALERTA}
 (async()=>{
@@ -1240,7 +1430,7 @@ function applyCfg(){firma=cfg.firma||'';ALERTA=cfg.alerta||10;$('#firma').value=
   try{
     await DB.open();
     cfg=(await DB.get('config','app'))||{};applyCfg();
-    P=await DB.all('polizas');loaded=true;
+    P=await DB.all('polizas');loaded=true;await abreNube();
   }catch(e){$('#status').textContent='Este navegador no permite guardar datos (¿modo incógnito?). Abre el link en Chrome normal.';loaded=true}
   render();updInstall();updNotif();if(!APP)notify(false);syncApp();
   if(APP&&!APP.notifEnabled()&&!cfg.notifPedido){APP.requestNotif();setCfg({notifPedido:true});setTimeout(updNotif,5000)}

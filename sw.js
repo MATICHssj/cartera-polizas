@@ -1,8 +1,8 @@
-const CACHE = 'cartera-v7';
+const CACHE = 'cartera-v8';
 const SHELL = ['./', './index.html', './app.js', './manifest.webmanifest', './xlsx.full.min.js', './icon-192.png', './icon-512.png', './icon-maskable.png', './apple-touch-icon.png', './pdf.min.js', './pdf.worker.min.js'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -15,7 +15,8 @@ self.addEventListener('fetch', e => {
   const url = new URL(req.url);
   if (url.origin === location.origin) {
     // Red primero para tener la versión nueva; si no hay internet, la copia guardada.
-    e.respondWith(fetch(req).then(r => {
+    // no-cache: siempre pregunta si hay versión nueva en vez de usar la copia del navegador.
+    e.respondWith(fetch(req.url, { cache: 'no-cache' }).then(r => {
       if (r.ok) { const cp = r.clone(); caches.open(CACHE).then(c => c.put(req, cp)); }
       return r;
     }).catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match('./index.html'))));

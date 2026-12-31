@@ -664,7 +664,7 @@ $('#bakDown').addEventListener('click',async()=>{
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-act]');if(!b)return;
   const a=b.dataset.act;
-  if(a==='cuenta'){go('ajustes');modoCta(false);$('#ctaForm').elements.correo.focus()}
+  if(a==='cuenta'){go('ajustes');(S&&S.token?$('#ctaSync'):$('#ctaGo')).focus()}
   if(a==='import')openImport();else if(a==='nueva')openEdit(null);else if(a==='restore')$('#restFile').click();
 });
 $('#restFile').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(f)restoreFrom(f)});
@@ -1237,7 +1237,7 @@ $('#notifBtn').addEventListener('click',async()=>{
 });
 
 /* ===== Cuenta y nube: la misma cartera en celular y computadora =====
-   Todo se cifra aquí con una llave que solo abre la contraseña. El servidor guarda datos que no puede leer.
+   Se entra con Google. La cartera viaja y se guarda cifrada con una llave propia de cada cuenta, que custodia el servidor.
    La app sigue trabajando con lo guardado en el dispositivo; la nube se pone al día cuando hay internet. */
 const NUBE_URL='https://polizor.floot.app/_api/nube';
 const TROZO=2000000,MAX_ARCH=15000000;
@@ -1260,12 +1260,6 @@ const txt8=s=>new TextEncoder().encode(s);
 const llaveDe=raw=>crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);
 async function cifra(k,bytes,id){const iv=crypto.getRandomValues(new Uint8Array(12)),c=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:txt8(id)},k,bytes)),o=new Uint8Array(12+c.length);o.set(iv);o.set(c,12);return b64(o)}
 async function descifra(k,t,id){const u=deB64(t);return new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:u.subarray(0,12),additionalData:txt8(id)},k,u.subarray(12)))}
-/* de la contraseña salen dos llaves: una abre los datos (nunca sale de aquí) y otra identifica ante el servidor */
-async function derivar(usuario,pass){
-  const base=await crypto.subtle.importKey('raw',txt8(pass.normalize('NFKC')),'PBKDF2',false,['deriveBits']);
-  const b=new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:txt8('cartera-polizas|'+usuario),iterations:400000},base,512));
-  return{kek:await llaveDe(b.slice(0,32)),clave:hex(b.slice(32))};
-}
 class NubeError extends Error{constructor(m,st){super(m);this.st=st}}
 async function api(o){
   let r;try{r=await fetch(NUBE_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(o)})}catch{throw new NubeError('Sin conexión.',0)}
@@ -1352,11 +1346,10 @@ async function bajaArchivo(id){
   for(let i=0;i<n;i++){const f=`f:${id}:${i}`,r=await api({op:'archivo',token:S.token,id:f});if(!r.data)return null;parts.push(await descifra(k,r.data,f))}
   const a={id,name,type,blob:new Blob(parts,{type})};await crudo.put('archivos',a);return a;
 }
-async function entrarCuenta(usuario,pass,crear){
-  const {kek,clave}=await derivar(usuario,pass);let dk,r;
-  if(crear){dk=crypto.getRandomValues(new Uint8Array(32));r=await api({op:'crear',usuario,clave,llave:await cifra(kek,dk,'llave')})}
-  else{r=await api({op:'entrar',usuario,clave});dk=await descifra(kek,r.llave,'llave')}
-  if(S&&S.usuario===usuario&&S.dk===b64(dk)){S.token=r.token;await guardaS();nubeMsg='';return 0}
+async function entrarCuenta(r){
+  const usuario=r.usuario,dk=deB64(r.llave);
+  if(S&&S.dk!==r.llave){api({op:'salir',token:r.token}).catch(()=>{});throw new NubeError(`En este dispositivo hay una cartera de ${S.usuario}. Entra con esa cuenta de Google.`,403)}
+  if(S){S.token=r.token;S.usuario=usuario;await guardaS();nubeMsg='';return 0}
   // primera vez en este dispositivo: junta lo que ya tenía con lo de la cuenta
   const N={token:r.token,usuario,dk:b64(dk),rev:0,revs:{},pend:{}},k=await llaveDe(dk),nube=[],enM=new Set();let conf=null,t;
   do{t=await api({op:'traer',token:r.token,desde:N.rev});for(const d of t.docs){N.revs[d.id]=d.rev;if(d.data===null)continue;if(d.id[0]==='p')nube.push(await leeDoc(k,d));else if(d.id[0]==='m')enM.add(d.id);else if(d.id==='c:app')conf=await leeDoc(k,d)}N.rev=t.rev}while(t.mas);
@@ -1390,38 +1383,41 @@ function pintaNube(){
   $('#nubeEst').textContent=on?(nubeOcupada?'Sincronizando…':nubeMsg?'Sin sincronizar':n?'Por subir':'Sincronizado'):S?'Vuelve a entrar':'Iniciar sesión';
   $('#banSes').hidden=!(S&&!S.token);
 }
-/* formulario */
-let ctaCrear=false;
-function modoCta(c){
-  ctaCrear=c;$('#ctaT').textContent=c?'Crear cuenta':'Iniciar sesión';$('#ctaGo').textContent=c?'Crear cuenta':'Entrar';$('#ctaSwap').textContent=c?'Ya tengo cuenta':'Crear una cuenta nueva';
-  $('#ctaP2L').hidden=$('#ctaOjo').hidden=!c;$('#ctaForm').elements.pass.autocomplete=c?'new-password':'current-password';$('#ctaErr').textContent='';
+/* entrar con Google: se abre una página aparte (Google no deja entrar dentro de otra app) y aquí se espera la autorización */
+const ENTRAR_URL='https://polizor.floot.app/entrar',ESPERA=10*60000;
+let reto=null,retoT=0,canjeando=false; // {prueba,reto,t}: t = cuándo se tocó el botón
+async function nuevoReto(){
+  const prueba=hex(crypto.getRandomValues(new Uint8Array(32)));
+  reto={prueba,reto:hex(new Uint8Array(await crypto.subtle.digest('SHA-256',txt8(prueba)))),t:0};pintaReto();
 }
-$('#ctaSwap').addEventListener('click',()=>modoCta(!ctaCrear));
-$('#ctaVer').addEventListener('change',e=>{for(const k of ['pass','pass2'])$('#ctaForm').elements[k].type=e.target.checked?'text':'password'});
-$('#ctaForm').addEventListener('submit',async e=>{
-  e.preventDefault();const f=e.target.elements,u=f.correo.value.trim().toLowerCase(),p=f.pass.value,er=$('#ctaErr'),c=ctaCrear;
-  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u)){er.textContent='Escribe un correo válido.';return}
-  if(c&&p.length<8){er.textContent='La contraseña debe tener al menos 8 caracteres.';return}
-  if(c&&p!==f.pass2.value){er.textContent='Las contraseñas no son iguales.';return}
-  if(!p){er.textContent='Escribe tu contraseña.';return}
-  if(S&&S.usuario!==u){er.textContent=`En este dispositivo hay una cartera de ${S.usuario}. Entra con ese correo.`;return}
-  er.textContent=c?'Creando tu cuenta…':'Entrando…';$('#ctaGo').disabled=true;
-  try{const j=await entrarCuenta(u,p,c);e.target.reset();for(const k of ['pass','pass2'])f[k].type='password';er.textContent='';toast(c?'Cuenta creada':`Listo, ya entraste${j?`. Junté ${j} pólizas que estaban repetidas`:''}`);sincroniza()}
-  catch(x){er.textContent=x instanceof NubeError?(x.st===0?'No hay conexión con el servicio. Revisa tu internet.':x.message):'No se pudo abrir la cuenta.'}
-  finally{$('#ctaGo').disabled=false;pintaNube()}
+function pintaReto(){
+  const w=!!(reto&&reto.t);$('#ctaGo').href=reto?ENTRAR_URL+'#c='+reto.reto:'#';
+  $('#ctaEsp').hidden=!w;$('#ctaGoT').textContent=w?'Abrir Google otra vez':'Continuar con Google';
+  if(w)$('#ctaNum').textContent=parseInt(reto.reto.slice(0,8),16)%90+10;
+}
+async function finReto(){clearTimeout(retoT);await crudo.del('config','reto');await nuevoReto()}
+$('#ctaGo').addEventListener('click',e=>{
+  if(!reto){e.preventDefault();return}
+  reto.t=Date.now();$('#ctaErr').textContent='';crudo.put('config',reto,'reto');setTimeout(pintaReto,300);clearTimeout(retoT);retoT=setTimeout(canjea,2500);
 });
+$('#ctaNo').addEventListener('click',finReto);
+async function canjea(){
+  clearTimeout(retoT);if(canjeando||!reto||!reto.t)return;
+  if(Date.now()-reto.t>ESPERA){await finReto();$('#ctaErr').textContent='Pasó mucho tiempo. Toca el botón para intentar otra vez.';return}
+  canjeando=true;const mio=reto;let r=null;
+  try{r=await api({op:'canjear',prueba:mio.prueba})}catch{}
+  if(r&&r.token&&reto!==mio){api({op:'salir',token:r.token}).catch(()=>{});r=null}
+  if(r&&r.token){
+    try{const j=await entrarCuenta(r);$('#ctaErr').textContent='';toast(`Listo, ya entraste${j?`. Junté ${j} póliza${j===1?'':'s'} que ya estaba${j===1?'':'n'} en los dos lados`:''}`);sincroniza()}
+    catch(x){$('#ctaErr').textContent=x instanceof NubeError&&x.st?x.message:'No se pudo abrir la cuenta. Intenta otra vez.'}
+    await finReto();pintaNube();
+  }
+  canjeando=false;if(reto&&reto.t){clearTimeout(retoT);retoT=setTimeout(canjea,2500)}
+}
 $('#ctaSync').addEventListener('click',sincroniza);$('#ctaOut').addEventListener('click',salirCuenta);
-$('#passForm').addEventListener('submit',async e=>{
-  e.preventDefault();const f=e.target.elements,er=$('#passErr');
-  if(f.n1.value.length<8){er.textContent='Debe tener al menos 8 caracteres.';return}
-  if(f.n1.value!==f.n2.value){er.textContent='Las contraseñas no son iguales.';return}
-  er.textContent='Cambiando…';
-  try{const {kek,clave}=await derivar(S.usuario,f.n1.value);await api({op:'cambiar',token:S.token,nueva:clave,llave:await cifra(kek,deB64(S.dk),'llave')});e.target.reset();er.textContent='Listo. En tus otros dispositivos tendrás que entrar con la nueva.'}
-  catch(x){er.textContent=x instanceof NubeError?x.message:'No se pudo cambiar.'}
-});
-window.addEventListener('online',()=>sincroniza());window.addEventListener('focus',()=>{if(Date.now()-(sincroniza.t||0)>20000){sincroniza.t=Date.now();sincroniza()}});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)sincroniza();else if(S&&Object.keys(S.pend).length){clearTimeout(nubeT);sincroniza()}});
-async function abreNube(){S=(await DB.get('config','nube'))||null;if(S)nubeN=Math.max(0,...Object.values(S.pend))+1;modoCta(false);pintaNube();if(S)sincroniza()}
+window.addEventListener('online',()=>sincroniza());window.addEventListener('focus',()=>{canjea();if(Date.now()-(sincroniza.t||0)>20000){sincroniza.t=Date.now();sincroniza()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){canjea();sincroniza()}else if(S&&Object.keys(S.pend).length){clearTimeout(nubeT);sincroniza()}});
+async function abreNube(){S=(await DB.get('config','nube'))||null;if(S)nubeN=Math.max(0,...Object.values(S.pend))+1;pintaNube();const g=await DB.get('config','reto');if(g&&g.t&&Date.now()-g.t<ESPERA){reto=g;pintaReto();canjea()}else await nuevoReto();if(S)sincroniza()}
 
 /* ===== Inicio ===== */
 function applyCfg(){firma=cfg.firma||'';ALERTA=cfg.alerta||10;$('#firma').value=firma;$('#diasAl').value=ALERTA}

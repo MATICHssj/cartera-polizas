@@ -392,12 +392,12 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
       <div id="autoMsg" aria-live="polite"></div>
     </div>
     <form class="form" id="fEdit" novalidate>
-      <label class="w">Cliente *<input name="nombre" required autocomplete="off" list="dlCli"></label>
+      <label class="w">Cliente *<input name="nombre" required autocomplete="off" data-lista="dlCli" role="combobox" aria-expanded="false"></label>
       <label>Teléfono<input name="telefono" inputmode="tel" autocomplete="off"></label>
-      <label>Aseguradora<input name="seguro" list="dlSeg" autocomplete="off"></label>
+      <label>Aseguradora<input name="seguro" data-lista="dlSeg" role="combobox" aria-expanded="false" autocomplete="off"></label>
       <label>Número de póliza<input name="poliza" autocomplete="off"></label>
       <div class="w ojo2" id="repMsg" role="alert" hidden></div>
-      <label>Tipo de seguro<input name="tipo" list="dlTipo" autocomplete="off"></label>
+      <label>Tipo de seguro<input name="tipo" data-lista="dlTipo" role="combobox" aria-expanded="false" autocomplete="off"></label>
       <label><span id="datosT">Descripción</span><input name="datos" autocomplete="off"></label>
       <div class="plz" data-cl="auto" hidden>
         <label>Año<input name="anio" inputmode="numeric" autocomplete="off"></label>
@@ -421,10 +421,10 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
       <label class="w" data-cl="inmueble persona" hidden>Suma asegurada ($)<input name="suma" inputmode="decimal" autocomplete="off"></label>
       <label>Vigencia desde<input name="vigDesde" type="date"></label>
       <label>Vigencia hasta (renovación)<input name="renovacion" type="date"></label>
-      <label>Asesor<input name="asesor" list="dlAse" autocomplete="off"></label>
+      <label>Asesor<input name="asesor" data-lista="dlAse" role="combobox" aria-expanded="false" autocomplete="off"></label>
       <label>Valor de la póliza ($)<input name="valor" inputmode="decimal" autocomplete="off"></label>
-      <label>% de comisión<input name="comPct" inputmode="decimal" autocomplete="off"></label>
       <label>Comisión ($)<input name="comMonto" inputmode="decimal" autocomplete="off"></label>
+      <label>Porcentaje (lo saca la app)<input name="comPct" readonly tabindex="-1" placeholder="Pon valor y comisión"></label>
       <label class="w" id="comPagL">¿Ya te pagaron la comisión?<select name="comPag"><option value="">Todavía no</option><option value="si">Sí, ya me la pagaron</option></select></label>
       <label class="w">Periodicidad de pago<select name="formaPago"><option value="">Elige cada cuánto paga</option><option value="Contado">Anual (un solo pago)</option><option>Mensual</option><option>Bimestral</option><option>Trimestral</option><option>Cuatrimestral</option><option>Semestral</option></select></label>
       <div class="plz" id="plazosBox" hidden>
@@ -584,6 +584,10 @@ main.wrap{padding-top:16px;padding-bottom:16px}
 #boxCta .ojo{background:var(--soft);border-radius:12px;padding:12px;margin:0;color:var(--ink);font-size:14px}
 #boxCta .cerr{margin:0;color:var(--red);font-weight:600;font-size:14px}#boxCta .cerr:empty,#ctaEst:empty{display:none}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--soft);border-radius:14px;padding:4px;margin-bottom:10px}.seg button{border:0;background:transparent;border-radius:11px;min-height:44px;color:var(--mut)}.seg button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:var(--sh)}.carx{width:100%;margin-top:10px}.sep{display:block;margin:6px 2px 8px}.pol1.baja{background:var(--soft)}
+.lista{position:absolute;z-index:6;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px rgb(15 23 42/.22);max-height:248px;overflow:auto;overscroll-behavior:contain;padding:4px}
+.lista button{display:block;width:100%;min-height:44px;text-align:left;border:0;background:transparent;border-radius:10px;padding:8px 12px;font-weight:500;color:var(--ink);font-size:16px}.lista button.on,.lista button:hover{background:var(--soft)}.lista button[aria-selected=true]{font-weight:700;color:var(--accink)}
+input[data-lista]{padding-right:36px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center}
+input[readonly]{background:var(--soft)!important;color:var(--accink);font-weight:700}
 #toast{pointer-events:none}#toast button{pointer-events:auto}
 .peres{margin:4px 0 12px;font-size:16px}.pol1{border:1px solid var(--line)!important;border-radius:14px;margin-bottom:8px;align-items:flex-start}.pol1 .main{gap:2px}.pol1 .paga{font-weight:700;color:var(--accink);font-size:15px}#ovConf .rowb{flex-wrap:wrap}
 .goog{display:flex;align-items:center;justify-content:center;gap:12px;min-height:54px;border-radius:14px;border:1.5px solid var(--line);background:#fff;color:#1f2937;font-weight:700;text-decoration:none;margin-top:10px}

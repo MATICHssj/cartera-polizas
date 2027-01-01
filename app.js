@@ -13,7 +13,15 @@ const num=v=>{if(typeof v==='number')return v;const n=parseFloat(String(v??'').r
 const money=n=>'$'+Math.round(n).toLocaleString('es-MX');
 const money2=n=>'$'+n.toLocaleString('es-MX',{minimumFractionDigits:0,maximumFractionDigits:2});
 const valorOf=p=>num(p.valor??p.monto);
-const comOf=p=>({monto:num(p.comMonto??p.comision),pct:num(p.comPct??p.pct),neto:num(p.comNeto??p.neto)});
+/* ella pone el monto y el % lo saca la app: comisión entre el valor de la póliza (o entre lo de cada pago) */
+const sacaPct=(m,v)=>m>0&&v>0?Math.round(m/v*10000)/100:0;
+function pctOf(p){
+  const cs=(p.comisiones||[]).filter(x=>num(x.monto)>0),n=nPagos(p),v=valorOf(p),m=num(p.comMonto??p.comision)||num(p.cuotaCom)*n;
+  if(m)return sacaPct(m,v)||num(p.comPct??p.pct);
+  if(cs.length)return sacaPct(n>1?num(cs[cs.length-1].monto):cs.reduce((s,x)=>s+num(x.monto),0),n>1?cuotaMonto(p):v);
+  return num(p.comPct??p.pct);
+}
+const comOf=p=>({monto:num(p.comMonto??p.comision),pct:pctOf(p),neto:num(p.comNeto??p.neto)});
 /* la comisión es de cada periodo: al renovar se captura de nuevo, no se supone */
 const SIN_COM={comMonto:0,comPct:0,comNeto:0,cuotaCom:0};
 /* ===== Forma de pago: contado o en partes (mensual, trimestral…) ===== */
@@ -248,7 +256,7 @@ function render(){
   }
   const otra=CAR==='act'?'inactiva':'activa';
   $('#clList').innerHTML=!loaded?'':(html||`<div class="empty">${q||nFil?'No hay clientes que coincidan.':CAR==='act'?'No hay pólizas activas.':'Aquí van los clientes que ya no renovaron pero pueden volver. Pásalos desde la póliza con "Pasar a cartera inactiva".'}</div>`)+((q||nFil)&&fuera?`<button class="ghost carx" data-car="${CAR==='act'?'ina':'act'}">Ver ${fuera} póliza${fuera===1?'':'s'} que coincide${fuera===1?'':'n'} en la cartera ${otra}</button>`:'');
-  $('#dlAse').innerHTML=[...new Set(P.map(p=>p.asesor).filter(Boolean))].map(a=>`<option>${esc(a)}</option>`).join('');
+  $('#dlAse').innerHTML=[...new Map(P.map(p=>(p.asesor||'').trim()).filter(Boolean).map(a=>[clave(a),a])).values()].sort((a,b)=>a.localeCompare(b,'es')).map(a=>`<option>${esc(a)}</option>`).join('');
   $('#dlCli').innerHTML=[...new Set(P.map(p=>p.nombre).filter(Boolean))].map(a=>`<option>${esc(a)}</option>`).join('');
   if(fichaId&&$('#ovFicha').classList.contains('on'))fillFicha();
   if(perK&&$('#ovPer').classList.contains('on'))fillPer();
@@ -418,6 +426,35 @@ function avisaRep(){
 }
 $('#repMsg').addEventListener('click',e=>{const b=e.target.closest('[data-vrep]');if(!b)return;const id=b.dataset.vrep,va=()=>{descartar();openFicha(id)};sucio()?confirmBox('¿Ver la que ya está?','Lo que escribiste aquí no se va a guardar.','Sí, verla',va):va()});
 
+/* Listas para elegir (asesor, aseguradora, tipo, cliente, parentesco). Propias, porque las del navegador no siempre salen en el celular.
+   Al tocar el campo salen todas; al escribir se van filtrando */
+const Lst={inp:null,el:null,k:-1};
+function listaCierra(){if(Lst.el)Lst.el.remove();if(Lst.inp)Lst.inp.setAttribute('aria-expanded','false');Lst.inp=Lst.el=null;Lst.k=-1}
+function listaAbre(inp,filtra){
+  const ops=[...document.getElementById(inp.dataset.lista).options].map(o=>o.value).filter(Boolean),q=norm(inp.value),l=filtra&&q?ops.filter(o=>norm(o).includes(q)):ops;
+  listaCierra();if(!l.length||(filtra&&l.length===1&&norm(l[0])===q))return;
+  const d=document.createElement('div');d.className='lista';d.setAttribute('role','listbox');
+  d.innerHTML=l.map(o=>`<button type="button" role="option" tabindex="-1" aria-selected="${norm(o)===q}">${esc(o)}</button>`).join('');
+  const pa=inp.parentElement;pa.style.position='relative';d.style.left=inp.offsetLeft+'px';d.style.top=inp.offsetTop+inp.offsetHeight+4+'px';d.style.width=inp.offsetWidth+'px';
+  pa.append(d);Lst.inp=inp;Lst.el=d;inp.setAttribute('aria-expanded','true');
+  d.addEventListener('mousedown',e=>e.preventDefault());
+  d.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();const b=e.target.closest('button');if(b)listaPon(b.textContent)});
+  const sel=d.querySelector('[aria-selected=true]');if(sel)d.scrollTop=sel.offsetTop-40;
+}
+function listaPon(v){const i=Lst.inp;if(!i)return;i.value=v;listaCierra();i.dispatchEvent(new Event('change',{bubbles:true}))}
+document.addEventListener('focusin',e=>{const i=e.target;if(Lst.inp&&i!==Lst.inp)listaCierra()});
+document.addEventListener('click',e=>{const i=e.target;if(i.dataset&&i.dataset.lista){if(Lst.inp===i)listaCierra();else listaAbre(i)}else if(Lst.el&&!Lst.el.contains(i)&&!(i.contains&&i.contains(Lst.inp)&&i.tagName==='LABEL'))listaCierra()});
+document.addEventListener('input',e=>{if(e.target.dataset&&e.target.dataset.lista&&e.isTrusted)listaAbre(e.target,true)});
+document.addEventListener('keydown',e=>{
+  const i=e.target;if(!i.dataset||!i.dataset.lista)return;
+  if(e.key==='ArrowDown'&&!Lst.el){listaAbre(i);e.preventDefault();return}
+  if(!Lst.el)return;const b=[...Lst.el.children];
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){Lst.k=(Lst.k+(e.key==='ArrowDown'?1:-1)+b.length)%b.length;b.forEach((x,j)=>x.classList.toggle('on',j===Lst.k));b[Lst.k].scrollIntoView({block:'nearest'});e.preventDefault()}
+  else if(e.key==='Enter'&&Lst.k>=0){listaPon(b[Lst.k].textContent);e.preventDefault()}
+  else if(e.key==='Escape'){listaCierra();e.stopPropagation()}
+  else if(e.key==='Tab')listaCierra();
+},true);
+
 /* todas las pólizas de una persona */
 let perK=null;
 const dePersona=k=>P.filter(p=>clave(p.nombre)===k);
@@ -488,9 +525,9 @@ function fillFicha(){
   const c=com(p);
   $('#fiComChip').className='pc '+(c.sin?'unk':c.dep?'paid':c.recibido>0?'part':'none');$('#fiComChip').textContent=c.label;
   $('#fiAddCom').textContent=c.dep?'Registrar otra comisión':'Ya me pagaron la comisión';$('#fiAddCom').className=c.dep?'ghost':'pri';
-  $('#fiComSum').textContent=c.plazos?`${c.monto?money2(c.monto)+' cada pago':'Sin monto de comisión capturado'}. Cobrado este periodo: ${money2(c.recibido)}.${c.pend.length?' Falta: '+c.pend.map(x=>mesTxt(x.key)).join(', ')+'.':''}`
-    :(c.monto?`Comisión ${money2(c.monto)}${c.pct?' ('+c.pct+'%)':''}`:'Sin monto de comisión capturado')+(c.neto?` · neta ${money2(c.neto)}`:'')+(c.legacy?'. Según tu Excel ya se cobró, sin fecha registrada.':'');
-  $('#fiComs').innerHTML=c.deps.map((x,k)=>`<li><span><b>${num(x.monto)?money2(num(x.monto)):'Cobrada, sin monto'}</b><br><span class="note" style="margin:0">Depositada el ${esc(fShort(parse(x.fecha)))}${x.nota?' · '+esc(x.nota):''}</span></span><button data-delcom="${k}" aria-label="Borrar depósito">✕</button></li>`).join('');
+  $('#fiComSum').textContent=c.plazos?`${c.monto?money2(c.monto)+' cada pago'+(c.pct?' ('+c.pct+'%)':'')+'. ':''}Cobrado este periodo: ${money2(c.recibido)}${!c.monto&&c.recibido&&c.pct?' ('+c.pct+'%)':''}.${c.pend.length?' Falta: '+c.pend.map(x=>mesTxt(x.key)).join(', ')+'.':''}`
+    :(c.monto?`Comisión ${money2(c.monto)}${c.pct?' ('+c.pct+'%)':''}`:c.recibido>0?`Te pagaron ${money2(c.recibido)}${c.pct?' ('+c.pct+'%)':''}`:'Sin monto de comisión capturado')+((c.monto||c.recibido)&&!valorOf(p)?'. Pon el valor de la póliza para sacar el porcentaje':'')+(c.neto?` · neta ${money2(c.neto)}`:'')+(c.legacy?'. Según tu Excel ya se cobró, sin fecha registrada.':'');
+  $('#fiComs').innerHTML=c.deps.map((x,k)=>`<li><span><b>${num(x.monto)?money2(num(x.monto))+(sacaPct(num(x.monto),valorOf(p))?` · ${sacaPct(num(x.monto),valorOf(p))}%`:''):'Cobrada, sin monto'}</b><br><span class="note" style="margin:0">Depositada el ${esc(fShort(parse(x.fecha)))}${x.nota?' · '+esc(x.nota):''}</span></span><button data-delcom="${k}" aria-label="Borrar depósito">✕</button></li>`).join('');
   /* historial */
   const h=p.historial||[];$('#fiHistBox').hidden=!h.length;
   $('#fiHist').innerHTML=[...h].reverse().map(x=>`<li><span><b>Periodo que venció ${esc(x.periodo?fShort(parse(x.periodo)):'')}</b><br><span class="note" style="margin:0">${esc(x.estado)}${x.valor?' · '+money2(x.valor):''}${(x.pagos||[]).length?' · '+(x.pagos||[]).map(q=>money2(num(q.monto))+' el '+fShort(parse(q.fecha))).join(', '):''} · Comisión: ${esc(x.comEstado||'')}</span></span></li>`).join('');
@@ -526,7 +563,7 @@ function openPay(id,mode,cuota){
   }
   $('#payTitle').textContent=mode==='pago'?'Registrar pago del cliente':'Registrar comisión cobrada';
   $('#paySub').textContent=`${p.nombre}${p.poliza?' · '+p.poliza:''}`;
-  $('#payPctL').hidden=!baseP(p)||(mode==='pago'&&!!cs.length);$('#payPctT').textContent=mode==='pago'?'% del valor de la póliza':'% de comisión';$('#payMontoT').textContent=mode==='pago'?'Monto ($) *':'Monto ($), si ya lo sabes';$('#payMetL').hidden=mode!=='pago';
+  $('#payPctL').hidden=mode==='pago'&&(!baseP(p)||!!cs.length);$('#payPctT').textContent=mode==='pago'?'% del valor de la póliza':'Porcentaje (lo saca la app)';FP.elements.pct.readOnly=mode==='com';FP.elements.pct.placeholder=mode==='com'&&!baseP(p)?'Falta el valor de la póliza':'';$('#payMontoT').textContent=mode==='pago'?'Monto ($) *':'Cuánto te pagaron ($)';$('#payMetL').hidden=mode!=='pago';
   let qk=[];
   if(cs.length){/* en partes: el monto ya viene puesto */}
   else if(mode==='pago'){
@@ -540,9 +577,9 @@ function openPay(id,mode,cuota){
 $('#payQk').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(!b)return;const v=Math.round(+b.dataset.v*100)/100;FP.elements.monto.value=v;syncPct()});
 /* sobre qué se calcula el %: el valor de la póliza o, en la comisión por partes, lo de cada pago */
 const baseP=p=>!p?0:payMode==='com'&&esPlazos(p)?cuotaMonto(p):valorOf(p);
-function syncPct(){const v=baseP(byId(payId)),m=num(FP.elements.monto.value);if(v)FP.elements.pct.value=m?Math.round(m/v*1000)/10:''}
+function syncPct(){const v=baseP(byId(payId)),m=num(FP.elements.monto.value);FP.elements.pct.value=payMode==='com'?(sacaPct(m,v)?sacaPct(m,v)+'%':''):v&&m?Math.round(m/v*1000)/10:''}
 FP.elements.monto.addEventListener('input',syncPct);
-FP.elements.pct.addEventListener('input',()=>{const v=baseP(byId(payId));if(v)FP.elements.monto.value=Math.round(v*num(FP.elements.pct.value))/100||''});
+FP.elements.pct.addEventListener('input',()=>{if(payMode==='com')return;const v=baseP(byId(payId));if(v)FP.elements.monto.value=Math.round(v*num(FP.elements.pct.value))/100||''});
 $('#paySave').addEventListener('click',async()=>{
   if(pagando)return;
   const m=num(FP.elements.monto.value);if(!FP.elements.fecha.value){falta(FP.elements.fecha,'Escribe la fecha');return}if(m<=0&&payMode==='pago'){falta(FP.elements.monto,'Escribe cuánto pagó');return}
@@ -670,11 +707,11 @@ F.addEventListener('input',borrador);F.addEventListener('input',e=>{if(e.target.
 F.elements.nombre.addEventListener('change',()=>{if(editId)return;const m=P.find(p=>clave(p.nombre)===clave(F.elements.nombre.value)&&p.telefono)||P.find(p=>clave(p.nombre)===clave(F.elements.nombre.value));if(m){['telefono','empresa'].forEach(k=>{if(!F.elements[k].value)F.elements[k].value=m[k]||''})}});
 /* total del año <-> lo de cada pago: el último que escribes manda */
 const E=F.elements,nF=()=>FORMAS[E.formaPago.value]||1;
-const autoCom=()=>{const v=num(E.valor.value),pc=num(E.comPct.value);if(v&&pc)E.comMonto.value=r2(v*pc/100)};
+const autoPct=()=>{E.comPct.value=sacaPct(num(E.comMonto.value),num(E.valor.value))||''};
 const aCuotas=()=>{const n=nF();if(n>1){const v=num(E.valor.value),c=num(E.comMonto.value);if(v)E.cuotaMonto.value=r2(v/n);if(c)E.cuotaCom.value=r2(c/n)}};
-E.comPct.addEventListener('input',()=>{autoCom();aCuotas()});E.valor.addEventListener('input',()=>{autoCom();aCuotas()});E.comMonto.addEventListener('input',aCuotas);
-E.cuotaMonto.addEventListener('input',()=>{E.valor.value=r2(num(E.cuotaMonto.value)*nF())||'';if(num(E.comPct.value)){autoCom();E.cuotaCom.value=r2(num(E.comMonto.value)/nF())||''}});
-E.cuotaCom.addEventListener('input',()=>{E.comMonto.value=r2(num(E.cuotaCom.value)*nF())||''});
+for(const k of ['valor','comMonto'])E[k].addEventListener('input',()=>{autoPct();aCuotas()});
+E.cuotaMonto.addEventListener('input',()=>{E.valor.value=r2(num(E.cuotaMonto.value)*nF())||'';autoPct()});
+E.cuotaCom.addEventListener('input',()=>{E.comMonto.value=r2(num(E.cuotaCom.value)*nF())||'';autoPct()});
 function verPlazos(){
   const n=nF();$('#plazosBox').hidden=n<2;if(n<2)return;
   const u=E.formaPago.value==='Mensual'?'mes':'pago';$('#cuMontoT').textContent=`Pago de cada ${u} ($)`;$('#cuComT').textContent=`Comisión de cada ${u} ($)`;
@@ -758,7 +795,7 @@ function verClase(){
 F.elements.tipo.addEventListener('input',verClase);
 F.elements.vigDesde.addEventListener('change',e=>{const d=parse(e.target.value);if(d&&!F.elements.renovacion.value){d.setFullYear(d.getFullYear()+1);F.elements.renovacion.value=iso(d)}});
 function dibPers(l){
-  $('#persList').innerHTML=l.map(x=>`<div class="pers"><div class="pn"><input data-p="nombre" aria-label="Nombre del asegurado" placeholder="Nombre completo" value="${esc(x.nombre)}"><button type="button" data-delp aria-label="Quitar asegurado">✕</button></div><label>Fecha de nacimiento<input data-p="nac" type="date" value="${esc(x.nac)}"></label><label>Parentesco<input data-p="par" list="dlPar" value="${esc(x.par)}"></label></div>`).join('');
+  $('#persList').innerHTML=l.map(x=>`<div class="pers"><div class="pn"><input data-p="nombre" aria-label="Nombre del asegurado" placeholder="Nombre completo" value="${esc(x.nombre)}"><button type="button" data-delp aria-label="Quitar asegurado">✕</button></div><label>Fecha de nacimiento<input data-p="nac" type="date" value="${esc(x.nac)}"></label><label>Parentesco<input data-p="par" data-lista="dlPar" role="combobox" aria-expanded="false" value="${esc(x.par)}"></label></div>`).join('');
 }
 const leePers=()=>[...document.querySelectorAll('#persList .pers')].map(d=>Object.fromEntries([...d.querySelectorAll('[data-p]')].map(i=>[i.dataset.p,i.value.trim()])));
 $('#persAdd').addEventListener('click',()=>{const l=leePers();dibPers([...l,{nombre:l.length?'':F.elements.nombre.value.trim(),nac:'',par:l.length?'':'Titular'}]);borrador()});

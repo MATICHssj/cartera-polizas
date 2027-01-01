@@ -937,15 +937,15 @@ function mapHeader(h){
   return null;
 }
 const MES={ene:1,jan:1,feb:2,mar:3,abr:4,apr:4,may:5,jun:6,jul:7,ago:8,aug:8,sep:9,sept:9,set:9,oct:10,nov:11,dic:12,dec:12};
-function toISODate(v){
+function toISODate(v,mdy){
   if(v===null||v===undefined||v==='')return '';
   if(v instanceof Date&&!isNaN(v))return iso(v);
   if(typeof v==='number'&&v>20000&&v<80000&&window.XLSX){const d=XLSX.SSF.parse_date_code(v);return `${d.y}-${pad(d.m)}-${pad(d.d)}`}
-  const s=String(v).trim();let m;
-  if(m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))return `${m[1]}-${pad(+m[2])}-${pad(+m[3])}`;
-  if(m=s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/)){let y=+m[3];if(y<100)y+=2000;return `${y}-${pad(+m[2])}-${pad(+m[1])}`}
+  const s=String(v).trim().replace(/[T\s]+\d{1,2}:\d{2}(:\d{2})?(\.\d+)?\s*([ap]\.?\s?m\.?|z)?$/i,'');let m;
+  if(m=s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/))return `${m[1]}-${pad(+m[2])}-${pad(+m[3])}`;
+  if(m=s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/)){let y=+m[3],d=+m[1],mo=+m[2];if(y<100)y+=2000;if((mdy&&mo<=31&&d<=12)||(mo>12&&d<=12))[d,mo]=[mo,d];return mo>=1&&mo<=12&&d>=1&&d<=31?`${y}-${pad(mo)}-${pad(d)}`:''}
   if(m=norm(s).match(/^(\d{1,2})[\s\-\/.]*(?:de\s+)?([a-z]{3,4})[a-z]*[\s\-\/.]*(?:de\s+)?(\d{2,4})$/)){const mo=MES[m[2]]||MES[m[2].slice(0,3)];if(mo){let y=+m[3];if(y<100)y+=2000;return `${y}-${pad(mo)}-${pad(+m[1])}`}}
-  return '';
+  return fechasEn(s)[0]?.f||'';
 }
 let impRows=[],impCols=[];
 function openImport(){
@@ -981,10 +981,12 @@ $('#impFile').addEventListener('change',async e=>{
   impCols=[...new Set(map.filter(Boolean))];
   const ignored=rows[hi].filter((h,k)=>String(h).trim()&&!map[k]);
   impRows=[];
+  /* ¿la columna viene como mes/día/año? se sabe si algún renglón trae más de 12 en medio y ninguno al principio */
+  const cf=map.indexOf('renovacion'),pz=rows.slice(hi+1).map(r=>String(r[cf]??'').trim().match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.]\d{2,4}/)).filter(Boolean),mdy=pz.some(x=>+x[2]>12)&&!pz.some(x=>+x[1]>12);
   for(const r of rows.slice(hi+1)){
     const o={};map.forEach((f,k)=>{if(f&&r[k]!==''&&r[k]!==undefined)o[f]=r[k]});
     if(!String(o.nombre||'').trim()||/^(total|subtotal|suma)\b/i.test(norm(o.nombre)))continue;
-    const p={nombre:String(o.nombre).trim(),telefono:String(o.telefono??'').trim(),empresa:String(o.empresa??'').trim(),seguro:String(o.seguro??'').trim(),poliza:String(o.poliza??'').trim(),tipo:String(o.tipo??'').trim(),datos:String(o.datos??'').trim().replace(/,$/,''),estatus:String(o.estatus??'').trim()||'Vigente',renovacion:toISODate(o.renovacion),asesor:String(o.asesor??'').trim(),comentarios:String(o.comentarios??'').trim(),archivos:[],contactado:''};
+    const p={nombre:String(o.nombre).trim(),telefono:String(o.telefono??'').trim(),empresa:String(o.empresa??'').trim(),seguro:String(o.seguro??'').trim(),poliza:String(o.poliza??'').trim(),tipo:String(o.tipo??'').trim(),datos:String(o.datos??'').trim().replace(/,$/,''),estatus:String(o.estatus??'').trim()||'Vigente',renovacion:toISODate(o.renovacion,mdy),asesor:String(o.asesor??'').trim(),comentarios:String(o.comentarios??'').trim(),archivos:[],contactado:''};
     ['empresa','datos'].forEach(k=>{if(['na','n/a','-'].includes(norm(p[k])))p[k]=''});
     if(o.valor!==undefined)p.valor=num(o.valor);
     if(o.comMonto!==undefined)p.comMonto=num(o.comMonto);
@@ -992,7 +994,7 @@ $('#impFile').addEventListener('change',async e=>{
     if(o.comPct!==undefined){let v=typeof o.comPct==='number'?o.comPct:num(o.comPct);if(typeof o.comPct==='number'&&v<1)v=Math.round(v*10000)/100;p.comPct=v}
     if(o.pagoComision!==undefined)p.pagoComision=String(o.pagoComision).trim();
     if(o.estadoPago!==undefined)p.estadoPago=String(o.estadoPago).trim();
-    for(const k of DETK)if(o[k]!==undefined)p[k]=k==='vigDesde'?toISODate(o[k]):String(o[k]).trim();
+    for(const k of DETK)if(o[k]!==undefined)p[k]=k==='vigDesde'?toISODate(o[k],mdy):String(o[k]).trim();
     if(o.personas)p.personas=String(o.personas).split(';').map(x=>{const m=x.trim().match(/^([^(]+?)\s*(?:\(([^|)]*)\|?([^)]*)\))?$/);return m?{nombre:m[1],par:(m[2]||'').trim(),nac:toISODate((m[3]||'').trim())}:null}).filter(Boolean);
     const fo=normForma(o.formaPago);if(fo){p.formaPago=fo;if(FORMAS[fo]>1){p.comDesde=iso(today()).slice(0,8)+'01';if(o.cuotaMonto)p.cuotaMonto=num(o.cuotaMonto);if(o.cuotaCom)p.cuotaCom=num(o.cuotaCom)}}
     if(o.comDep!==undefined)p.comDep=String(o.comDep).trim();
@@ -1129,12 +1131,53 @@ function titulo(s){s=s.replace(/\s+/g,' ').trim();if(s!==s.toUpperCase())return 
 const tokens=s=>norm(s).split(/[^a-zñ]+/).filter(w=>w.length>1&&!TIT_MIN.has(w));
 /* ¿todas las palabras de "corto" aparecen en "largo"? (sirve aunque venga APELLIDOS NOMBRE) */
 const contiene=(largo,corto)=>{const L=new Set(tokens(largo)),c=tokens(corto);return c.length>=2&&c.every(w=>L.has(w))};
+const MESES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre','january','february','march','april','may','june','july','august','september','october','november','december'];
+const mesDe=w=>w==='set'||w==='sept'||w==='setiembre'?9:(MESES.findIndex(x=>x.startsWith(w))%12)+1;
+/* La vigencia de la póliza: se juntan todas las fechas del documento y se elige el par de un año que esté junto a "vigencia", "desde", "hasta"…
+   y no junto a emisión, nacimiento, antigüedad, pagos o recibos */
+function vigenciaDe(lines){
+  const F=[],NO=/emision|emitid|expedi|elabora|impres|limite|recibo|antiguedad|anterior|registro|cnsf|condusef|a partir del dia|oficio|siniestro|firma|cotiza/,
+    VI=/vigencia/,DE=/\bdesde\b|\binicia\b|\binicio\b|\bdel?\b|comienz/,HA=/\bhasta\b|\bfin\b|final|termin|vence|vencim|\bal?\b/;
+  lines.forEach((l,i)=>{
+    // el renglón completo, porque en fotos la fecha puede venir partida en varias casillas
+    let t='';const pos=[];for(const c of l.cells){if(t)t+='  ';pos.push({a:t.length,c});t+=norm(c.s)}
+    const xEn=k=>{let q=pos[0];for(const z of pos)if(z.a<=k)q=z;const n=norm(q.c.s).length||1;return q.c.x0+(q.c.x1-q.c.x0)*Math.min(1,(k-q.a)/n)};
+    const todo=t,ante=i&&lines[i-1].page===l.page?norm(lines[i-1].cells.map(z=>z.s).join(' ')):'';let fin0=0,arr0=null;
+    for(const f of fechasEn(t)){
+      const entre=t.slice(fin0,f.i),junto=entre.trim().slice(-60),x0=xEn(f.i),x1=xEn(f.i+f.l);let arr=[];
+      if(arr0&&/^\s*(?:al?|-|–|hasta(?: el)?)\s*$/.test(entre)&&entre.trim())arr=arr0;
+      else for(let k=i-1;k>=0&&k>=i-3&&lines[k].page===l.page;k--)for(const z of lines[k].cells)if(z.x1>=x0-6&&z.x0<=x1+6&&!fechasEn(z.s).length)arr.push(norm(z.s));
+      fin0=f.i+f.l;arr0=arr;
+      let b=0;
+      if(VI.test(junto))b+=6;else if(VI.test(todo))b+=4;else if(arr.some(z=>VI.test(z)))b+=5;else if(VI.test(ante))b+=3;
+      if(NO.test(junto)||(!/[a-z]/.test(junto)&&arr.length&&NO.test(arr[0])))b-=9;else if(NO.test(todo)&&!VI.test(todo))b-=4;
+      if(/nacimiento|\bnac\b|\bedad\b/.test(junto+' '+(arr[0]||'')+' '+todo))b-=12;
+      if(/\bpag(?:o|ar|ue)\b/.test(junto))b-=8;
+      const et=/[a-z]/.test(junto)?junto:arr[0]||'',fin=et.slice(-28),ult=Math.max(et.lastIndexOf('desde'),et.lastIndexOf('inici'),et.lastIndexOf('comienz')),uf=Math.max(...['hasta','fin ','termin','vence','vencim'].map(w=>et.lastIndexOf(w)));
+      F.push({f:f.f,b,ini:ult>uf?5:uf<0&&DE.test(fin)?1:0,fin:uf>ult?5:ult<0&&HA.test(fin)?1:0,i,n:F.length});
+    }
+  });
+  const dd=(a,b)=>Math.round((parse(b)-parse(a))/864e5);let mejor=null;
+  for(const a of F)for(const b of F){
+    const n=dd(a.f,b.f);if(a===b||n<360||n>370&&!(n>=725&&n<=1830&&a.b>=3&&b.b>=3&&a.ini+b.fin>=5))continue;
+    const v=a.b+b.b+a.ini-a.fin+b.fin-b.ini+(a.i===b.i?3:b.i>a.i&&b.i-a.i<=3?2:-1)+(b.n>a.n?1:-2)-(n>370?4:0);
+    if(!mejor||v>mejor.v)mejor={ini:a.f,fin:b.f,v};
+  }
+  const mas=(f,k)=>{const d=parse(f);d.setFullYear(d.getFullYear()+k);return iso(d)};
+  if(mejor&&mejor.v>-4)return{ini:mejor.ini,fin:mejor.fin,duda:mejor.v<6};
+  const I=F.filter(x=>x.b+x.ini>=5&&x.ini>=x.fin).sort((a,b)=>b.b+b.ini-a.b-a.ini)[0],Z=F.filter(x=>x.b+x.fin>=5&&x.fin>x.ini).sort((a,b)=>b.b+b.fin-a.b-a.fin)[0];
+  if(I)return{ini:I.f,fin:mas(I.f,1),duda:true};
+  if(Z)return{ini:mas(Z.f,-1),fin:Z.f,duda:true};
+  return{};
+}
 function fechasEn(s,nac){
-  const hoyY=today().getFullYear();const out=[];const add=(y,m,d,i)=>{if(y<100)y+=nac&&y>hoyY%100?1900:2000;const f=new Date(y,m-1,d);if(m>=1&&m<=12&&f.getDate()===d&&y>=(nac?1915:2015)&&y<=(nac?hoyY:2045))out.push({f:iso(f),i})};
-  const t=norm(s);let m;
-  const a=/\b(\d{1,2})\s?[\/\-.]\s?(\d{1,2})\s?[\/\-.]\s?(\d{4}|\d{2})\b/g;while(m=a.exec(t))add(+m[3],+m[2],+m[1],m.index);
-  const b=/\b(\d{1,2})(?:\s?[\/\-.]\s?|\s+de\s+|\s+)([a-z]{3,10})\.?(?:\s?[\/\-.]\s?|\s+del?\s+|\s+)(\d{4}|\d{2})\b/g;while(m=b.exec(t)){const mo=MES[m[2]]||MES[m[2].slice(0,3)];if(mo)add(+m[3],mo,+m[1],m.index)}
-  const c=/\b(20\d{2})-(\d{2})-(\d{2})\b/g;while(m=c.exec(t))add(+m[1],+m[2],+m[3],m.index);
+  const hoyY=today().getFullYear();const out=[],t=norm(s);let m;const add=(y,mo,d,i)=>{if(y<100)y+=nac&&y>hoyY%100?1900:2000;const f=new Date(y,mo-1,d);if(mo>=1&&mo<=12&&f.getDate()===d&&y>=(nac?1915:2015)&&y<=(nac?hoyY:2045))out.push({f:iso(f),i,l:m[0].length})};
+  
+  const a=/\b(\d{1,2})\s?[\/\-.]\s?(\d{1,2})\s?[\/\-.]\s?(\d{4}|\d{2})(?!\d)/g;while(m=a.exec(t)){if(+m[2]>12&&+m[1]<=12)add(+m[3],+m[1],+m[2],m.index);else add(+m[3],+m[2],+m[1],m.index)}
+  const e=/\b(\d{1,2})\s+(\d{1,2})\s+(20\d{2}|19\d{2})\b/g;while(m=e.exec(t))add(+m[3],+m[2],+m[1],m.index);
+  const b=/\b(\d{1,2})(?:\s?[\/\-.]\s?|\s+(?:dias? )?del? (?:mes de )?|\s*)([a-z]{3,10})\.?(?:\s?[\/\-.,]\s?|\s+del? (?:ano )?|\s*)(\d{4}|\d{2})(?!\d)/g;while(m=b.exec(t)){const mo=mesDe(m[2]);if(mo)add(+m[3],mo,+m[1],m.index)}
+  const g=/\b([a-z]{3,10})\.?\s+(\d{1,2}),?\s+(?:del? )?(\d{4})\b/g;while(m=g.exec(t)){const mo=mesDe(m[1]);if(mo&&!/\d\s*(?:de\s+)?$/.test(t.slice(0,m.index)))add(+m[3],mo,+m[2],m.index)}
+  const c=/\b((?:19|20)\d{2})[\/\-.](\d{1,2})[\/\-.](\d{1,2})\b/g;while(m=c.exec(t))add(+m[1],+m[2],+m[3],m.index);
   return out.sort((x,y)=>x.i-y.i);
 }
 /* Busca un dato por su etiqueta: junto a ella, a la derecha o debajo */
@@ -1183,18 +1226,7 @@ function leerPoliza(lines){
   const nom=campo(lines,['nombre (?:completo )?del? (?:contratante|asegurado|titular)','contratante','(?:datos|informacion) del (?:contratante|asegurado)','asegurado(?: titular| principal)?','nombre(?: o (?:razon|denominacion) social| completo)?','propietario','titular'],okNombre);
   if(nom){const ya=[...new Set(P.map(p=>p.nombre))].filter(n=>contiene(nom,n)||contiene(n,nom)).sort((a,b)=>b.length-a.length)[0];o.nombre=ya||nom;if(ya&&norm(ya)!==norm(nom))o.junto=nom}
   // vigencia
-  const uno=s=>fechasEn(s)[0]?.f||null;
-  const tras=re=>{for(const t of txtL){const n=norm(t),i=n.search(re);if(i>=0){const f=fechasEn(n.slice(i))[0];if(f)return f.f}}return null};
-  let ini=tras(/\bdesde\b|inicio de vigencia/)||campo(lines,['(?:vigencia )?desde','inicio(?: de)?(?: la)? vigencia'],uno);
-  let fin=tras(/\bhasta\b|(?:fin|termino) de (?:la )?vigencia/)||campo(lines,['(?:vigencia )?hasta','(?:fin|termino)(?: de)?(?: la)? vigencia','fecha de (?:vencimiento|termino)'],uno);
-  const dd=(a,b)=>Math.round((parse(b)-parse(a))/864e5);
-  if(!ini||!fin||dd(ini,fin)<330){
-    const fs=[...new Set(txtL.flatMap(t=>fechasEn(t).map(x=>x.f)))].sort();let par=null;
-    for(const a of fs)for(const b of fs){const n=dd(a,b);if(n>=363&&n<=367)par=[a,b]}
-    if(par)[ini,fin]=par;else if(ini&&(!fin||fin<=ini)){const d=parse(ini);d.setFullYear(d.getFullYear()+1);fin=iso(d)}
-  }
-  if(fin)o.renovacion=fin;
-  if(ini&&fin&&ini<fin)o.vigDesde=ini;
+  const vg=vigenciaDe(lines);if(vg.fin){o.renovacion=vg.fin;o.vigDesde=vg.ini;o.dudaFecha=vg.duda}
   // dinero y forma de pago
   const v=campo(lines,['prima total(?: anual)?(?: a pagar)?','importe total(?: a pagar| actualizado)?','importe por pagar','(?:monto )?total a pagar','(?:precio|costo|monto) total','prima anual total','total'],okDinero);if(v)o.valor=v;
   const fp=campo(lines,['forma de pago(?: de (?:la )?primas?)?','periodicidad(?: del?)?(?: pago)?','frecuencia(?: del?)?(?: pago)?','plan de pagos?','tipo de pago'],s=>normForma(s)||null);if(fp)o.formaPago=fp;
@@ -1300,13 +1332,13 @@ async function autoLlenar(file,otra){
       if(!o.vigDesde)E.vigDesde.value=ant.renovacion;
       verCom();$('#repMsg').hidden=true;$('#edTitle').textContent='Renovar póliza';$('#edExtra').hidden=true;
       const sinV=!o.valor?'<br><span class="miss">No encontré el precio nuevo: revisa el valor.</span>':'';
-      msg.innerHTML=`<b>Es la renovación de ${esc(ant.nombre)}${ant.datos?' ('+esc(ant.datos)+')':''}.</b> Al guardar quedará vigente hasta el ${esc(fShort(parse(o.renovacion)))} y dejará de salir vencida. La comisión de este año se captura aparte. Lo anterior pasa a "Años anteriores".${sinV}${act?'':'<br><button type="button" class="ghost" id="noRen">No, es otra póliza</button>'}`;
+      msg.innerHTML=`<b>Es la renovación de ${esc(ant.nombre)}${ant.datos?' ('+esc(ant.datos)+')':''}.</b> Al guardar quedará vigente del ${esc(fShort(parse(E.vigDesde.value)))} al ${esc(fShort(parse(o.renovacion)))} y dejará de salir vencida. La comisión de este año se captura aparte. Lo anterior pasa a "Años anteriores".${o.dudaFecha?'<br><span class="miss">Revisa las fechas, no venían muy claras.</span>':''}${sinV}${act?'':'<br><button type="button" class="ghost" id="noRen">No, es otra póliza</button>'}`;
       autoArch=file;borrador();return;
     }
     if(ks.filter(k=>k!=='tipo'&&k!=='seguro').length<1){msg.innerHTML='No pude reconocer los datos en este archivo. <b>Quedó adjunto</b>; captúralos a mano.';return}
     const vacio=k=>{const x=F.elements[k].value.trim();return !x||x==='0'||(!editId&&(k==='tipo'||k==='formaPago'))};
-    const pon=ks.filter(vacio),dif=ks.filter(k=>!vacio(k)&&(k==='valor'||k==='cuotaMonto'?Math.abs(num(F.elements[k].value)-o[k])>1:norm(F.elements[k].value)!==norm(o[k]))&&!['nombre','datos','tipo','uso','construccion','beneficiarios'].includes(k)&&!(k==='suma'&&num(F.elements.suma.value)===o.suma));
-    ponerAuto(o,pon);
+    const pon=ks.filter(vacio).filter(k=>o[k]),dif=ks.filter(k=>!vacio(k)&&(k==='valor'||k==='cuotaMonto'?Math.abs(num(F.elements[k].value)-o[k])>1:norm(F.elements[k].value)!==norm(o[k]))&&!['nombre','datos','tipo','uso','construccion','beneficiarios'].includes(k)&&!(k==='suma'&&num(F.elements.suma.value)===o.suma));
+    const previo=Object.fromEntries(dif.map(k=>[k,F.elements[k].value]));ponerAuto(o,[...pon,...dif]);
     const np=o.personas&&!leePers().some(x=>x.nombre)?o.personas.length:0;if(np)dibPers(o.personas);
     const cl=claseDe(F.elements.tipo.value),falta=['nombre','poliza','seguro','valor','renovacion','asesor',...(cl==='auto'?['datos','anio','serie','placas']:cl==='inmueble'?['direccion','suma']:cl==='persona'?['suma']:[])].filter(k=>!F.elements[k].value.trim());
     if(!o.formaPago&&!cual)falta.push('formaPago');
@@ -1316,14 +1348,15 @@ async function autoLlenar(file,otra){
     if(sug.some(k=>pon.includes(k)))h+=`<br>El asesor no venía en la póliza; puse ${esc(o.asesor)} porque es quien llevas con ${esc(o.seguro)}.`;
     if(o.junto&&pon.includes('nombre'))h+=`<br>En la póliza dice "${esc(o.junto)}"; lo puse como tu cliente ${esc(o.nombre)}.`;
     if(!pon.includes('nombre')&&o.enPoliza&&!contiene(o.enPoliza,F.elements.nombre.value)&&!contiene(F.elements.nombre.value,o.enPoliza))h+=`<br><span class="miss">Ojo: la póliza está a nombre de ${esc(o.enPoliza)}.</span>`;
-    if(dif.length){autoPend={o,dif};h+=`<br>La póliza dice algo distinto en: ${dif.map(k=>`${AUTO_N[k]} (${esc(vis(k,o[k]))})`).join(', ')}. <button type="button" class="ghost" id="autoUsar">Usar los de la póliza</button>`}
+    if(dif.length){autoPend={o:previo,dif};h+=`<br><b>Cambié lo que no coincidía:</b> ${dif.map(k=>`${AUTO_N[k]}: ${esc(vis(k,o[k]))}`).join(', ')}. <button type="button" class="ghost" id="autoUsar">Dejar como estaba</button>`}
+    if(o.renovacion)h=`<b>Vigencia: del ${esc(fShort(parse(o.vigDesde)))} al ${esc(fShort(parse(o.renovacion)))}.</b>${o.dudaFecha?' <span class="miss">Revísala, no venía muy clara.</span>':''}<br>`+h;
     msg.innerHTML=h;borrador();avisaRep();
   }catch(e){msg.textContent=e&&e.name==='PasswordException'?'Este PDF tiene contraseña. Ábrelo, guárdalo sin contraseña y súbelo otra vez.':'No se pudo leer el archivo. '+(e&&e.message||'')}
   finally{$('#autoBtn').disabled=false}
 }
 $('#autoBtn').addEventListener('click',()=>$('#autoIn').click());
 $('#autoIn').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)autoLlenar(f)});
-$('#autoMsg').addEventListener('click',e=>{if(e.target.id==='noRen'&&autoArch){const f=autoArch;descartar();openEdit(null);autoLlenar(f,true);return}if(e.target.id==='autoUsar'&&autoPend){ponerAuto(autoPend.o,autoPend.dif);autoPend=null;borrador();$('#autoMsg').innerHTML='<b>Listo, puse los datos de la póliza.</b> Revísalos antes de guardar.'}});
+$('#autoMsg').addEventListener('click',e=>{if(e.target.id==='noRen'&&autoArch){const f=autoArch;descartar();openEdit(null);autoLlenar(f,true);return}if(e.target.id==='autoUsar'&&autoPend){ponerAuto(autoPend.o,autoPend.dif);autoPend=null;borrador();$('#autoMsg').innerHTML='<b>Listo, dejé lo que tenías.</b>'}});
 F.addEventListener('input',e=>{if(e.isTrusted)e.target.classList.remove('auto')});
 function isDup(p){return P.some(x=>misma(x,p))}
 async function doImport(replace){

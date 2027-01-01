@@ -13,8 +13,9 @@ const num=v=>{if(typeof v==='number')return v;const n=parseFloat(String(v??'').r
 const money=n=>'$'+Math.round(n).toLocaleString('es-MX');
 const money2=n=>'$'+n.toLocaleString('es-MX',{minimumFractionDigits:0,maximumFractionDigits:2});
 const valorOf=p=>num(p.valor??p.monto);
-/* si solo se capturó el %, el monto sale del valor de la póliza */
-const comOf=p=>{const pct=num(p.comPct??p.pct);return{monto:num(p.comMonto??p.comision)||Math.round(valorOf(p)*pct)/100,pct,neto:num(p.comNeto??p.neto)}};
+const comOf=p=>({monto:num(p.comMonto??p.comision),pct:num(p.comPct??p.pct),neto:num(p.comNeto??p.neto)});
+/* la comisión es de cada periodo: al renovar se captura de nuevo, no se supone */
+const SIN_COM={comMonto:0,comPct:0,comNeto:0,cuotaCom:0};
 /* ===== Forma de pago: contado o en partes (mensual, trimestral…) ===== */
 const FORMAS={Contado:1,Semestral:2,Cuatrimestral:3,Trimestral:4,Bimestral:6,Mensual:12};
 function normForma(v){
@@ -66,7 +67,7 @@ const ramo=p=>{const n=norm(p.tipo);return /^gmm|gastos medicos/.test(n)?'GMM':S
 function porCobrar(){
   const out=[];
   for(const p of P){
-    if(p.estatus==='Cancelada')continue;const baja=!viva(p); // de una inactiva solo se cobra lo que el cliente sí pagó
+    if(p.estatus==='Cancelada'||com(p).sin)continue;const baja=!viva(p); // de una inactiva solo se cobra lo que el cliente sí pagó
     if(esPlazos(p)){for(const c of cuotas(p))if(c.toca&&c.cuenta&&!c.com&&(!baja||c.pagado))out.push({p,key:c.key,fecha:c.fecha,monto:cuotaCom(p),pagado:c.pagado})}
     else if(pay(p).st==='paid'){const c=com(p);if(!c.dep)out.push({p,key:'',fecha:'',monto:Math.max(0,c.monto-c.recibido),pagado:true})}
   }
@@ -94,19 +95,20 @@ function pay(p){
 function com(p){
   const c=comOf(p);
   if(esPlazos(p)){
-    const pend=cuotas(p).filter(x=>x.toca&&x.cuenta&&!x.com),deps=[...(p.comisiones||[])].sort((a,b)=>a.fecha<b.fecha?-1:1);
-    return{...c,monto:cuotaCom(p),pend,dep:!pend.length,recibido:deps.reduce((s,x)=>s+num(x.monto),0),deps,label:pend.length?`${pend.length} por cobrar`:'Al corriente',plazos:true};
+    const sin=!(cuotaCom(p)>0),pend=sin?[]:cuotas(p).filter(x=>x.toca&&x.cuenta&&!x.com),deps=[...(p.comisiones||[])].sort((a,b)=>a.fecha<b.fecha?-1:1);
+    return{...c,monto:cuotaCom(p),pend,sin,dep:!sin&&!pend.length,recibido:deps.reduce((s,x)=>s+num(x.monto),0),deps,label:sin?'Sin registrar':pend.length?`${pend.length} por cobrar`:'Al corriente',plazos:true};
   }
   if(!('comisiones' in p)){
     const dep=norm(p.pagoComision)==='cobrada'||['si','depositada'].includes(norm(p.comDep));
-    return{...c,dep,legacy:dep,recibido:dep?c.monto:0,deps:[],label:dep?'Depositada':'Pendiente'};
+    const sin=!dep&&!c.monto&&!/enviad|pendient/.test(norm(p.pagoComision));return{...c,dep,sin,legacy:dep,recibido:dep?c.monto:0,deps:[],label:dep?'Depositada':sin?'Sin registrar':'Pendiente'};
   }
   const deps=[...(p.comisiones||[])].sort((a,b)=>a.fecha<b.fecha?-1:1);
   const recibido=deps.reduce((s,x)=>s+num(x.monto),0);
   const dep=deps.length>0&&(c.monto<=0||recibido>=c.monto-0.5||deps.some(x=>!num(x.monto)));
-  return{...c,dep,recibido,deps,label:dep?'Depositada':recibido>0?'Depósito parcial':'Pendiente'};
+  const sin=!deps.length&&!c.monto;return{...c,dep,sin,recibido,deps,label:dep?'Depositada':recibido>0?'Depósito parcial':sin?'Sin registrar':'Pendiente'};
 }
-const comChip=p=>{const c=com(p);return `<span class="pc ${c.dep?'paid':c.recibido>0?'part':'none'}">${c.plazos?(c.pend.length?`Falta${c.pend.length===1?'':'n'} ${c.pend.length} comisi${c.pend.length===1?'ón':'ones'}`:'Comisión al corriente'):c.dep?'Comisión pagada':c.recibido>0?'Comisión parcial':'Comisión pendiente'}</span>`};
+const comChip=p=>{const c=com(p);return `<span class="pc ${c.sin?'unk':c.dep?'paid':c.recibido>0?'part':'none'}">${c.sin?'Comisión sin registrar':c.plazos?(c.pend.length?`Falta${c.pend.length===1?'':'n'} ${c.pend.length} comisi${c.pend.length===1?'ón':'ones'}`:'Comisión al corriente'):c.dep?'Comisión pagada':c.recibido>0?'Comisión parcial':'Comisión pendiente'}</span>`};
+const nCli=l=>new Set(l.map(p=>clave(p.nombre))).size;
 const payChip=p=>{const y=pay(p);return `<span class="pc ${y.st}">${esc(y.label)}</span>`};
 let P=[],cfg={},firma='',editId=null,editFiles=[],msgId=null,fichaId=null,loaded=false;
 const FIL={com:'',ase:'',ram:'',seg:'',pag:'',ven:'',forma:''};let pagAse='',CAR='act';
@@ -156,7 +158,7 @@ function render(){
   const all=P.map(p=>({p,i:info(p)}));
   const by=c=>all.filter(x=>x.i.cls===c);
   const urg=by('urg').sort((a,b)=>a.i.dias-b.i.dias),ven=by('ven').sort((a,b)=>b.i.dias-a.i.dias),pro=by('pro').sort((a,b)=>a.i.dias-b.i.dias);
-  $('#kUrg').textContent=loaded?urg.length:'–';$('#kVen').textContent=loaded?ven.length:'–';$('#kTot').textContent=loaded?P.filter(viva).length:'–';
+  $('#kUrg').textContent=loaded?urg.length:'–';$('#kVen').textContent=loaded?ven.length:'–';$('#kTot').textContent=loaded?nCli(P.filter(viva)):'–';
   const cob=porCobrar(),cobMes=cob.filter(x=>x.key);
   const nAv=urg.length+ven.length+cobMes.length;$('#bdg').textContent=loaded&&nAv?nAv:'';
   const fill=(id,n,arr,empty)=>{$(n).textContent=arr.length;$(id).innerHTML=!loaded?'':arr.length?arr.map(x=>row(x.p,true,true)).join(''):`<div class="empty">${empty}</div>`};
@@ -185,9 +187,9 @@ function render(){
   const mes=iso(today()).slice(0,7);
   const recent=[];P.filter(deAse).forEach(p=>(p.pagos||[]).forEach(x=>recent.push({p,x})));recent.sort((a,b)=>a.x.fecha<b.x.fecha?1:-1);
   if(loaded){
-    $('#kSaldo').textContent=money(debe.reduce((s,p)=>s+pay(p).saldo,0));
-    $('#kCom').textContent=money(comPend.reduce((s,x)=>s+x.monto,0));
-    $('#kMes').textContent=money(recent.filter(r=>(r.x.fecha||'').startsWith(mes)).reduce((s,r)=>s+num(r.x.monto),0));
+    $('#kSaldo').textContent=nCli(debe);
+    $('#kCom').textContent=nCli(comPend.map(x=>x.p));
+    $('#kMes').textContent=nCli(recent.filter(r=>(r.x.fecha||'').startsWith(mes)).map(r=>r.p));
   }
   $('#bdgPay').textContent=loaded&&debe.length?debe.length:'';
   const prow=(p,right,btn,act)=>`<div class="r" data-id="${esc(p.id)}"><button class="main" data-a="ficha"><span class="l1">${esc(p.nombre)}</span><span class="l2">${p.poliza?esc(p.poliza)+' · ':''}${esc(desc(p))}</span></button><div class="side">${right}${btn?`<button class="ghost" data-a="${act}">${btn}</button>`:''}</div></div>`;
@@ -204,7 +206,7 @@ function render(){
 
   /* filtros de clientes */
   const uniq=f=>[...new Map(P.map(f).filter(Boolean).map(v=>[norm(v),v])).values()].sort((a,b)=>a.localeCompare(b)).map(v=>[v,v]);
-  opts($('#fCom'),'Comisión',[['no','Pendiente'],['si','Pagada']],FIL.com);
+  opts($('#fCom'),'Comisión',[['no','Pendiente'],['si','Pagada'],['sin','Sin registrar']],FIL.com);
   opts($('#fAse'),'Asesor',uniq(p=>p.asesor),FIL.ase);
   opts($('#fRam'),'Tipo de seguro',uniq(ramo),FIL.ram);
   opts($('#fSeg'),'Aseguradora',uniq(p=>p.seguro),FIL.seg);
@@ -213,7 +215,7 @@ function render(){
   opts($('#fVen'),'Vencimiento',[['ven','Ya vencidas'],['30','Próximos 30 días'],['60','Próximos 60 días'],['90','Próximos 90 días'],['sin','Sin fecha']],FIL.ven);
   const q=norm($('#q').value);
   const match=p=>{
-    if(FIL.com&&com(p).dep!==(FIL.com==='si'))return false;
+    if(FIL.com){const c=com(p);if((c.sin?'sin':c.dep?'si':'no')!==FIL.com)return false}
     if(FIL.ase&&norm(p.asesor)!==norm(FIL.ase))return false;
     if(FIL.ram&&norm(ramo(p))!==norm(FIL.ram))return false;
     if(FIL.seg&&norm(p.seguro)!==norm(FIL.seg))return false;
@@ -241,8 +243,8 @@ function render(){
     g.ps.sort((a,b)=>(a.renovacion||'9')<(b.renovacion||'9')?-1:1);
     const next=g.ps.map(info).sort((a,b)=>{const r=x=>x.cls==='urg'?0:x.cls==='ven'?1:x.cls==='pro'?2:3;return r(a)-r(b)})[0];
     const ini=g.name.split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
-    const sinCom=g.ps.filter(p=>viva(p)&&!com(p).dep).length,tot=dePersona(k).length,cu=tot===g.ps.length?`${tot} póliza${tot===1?'':'s'}`:`${g.ps.length} de sus ${tot} pólizas`;
-    html+=`<button class="cl" data-per="${esc(k)}"><span class="av">${esc(ini)}</span><span class="cn"><b>${esc(g.name)}</b><small>${cu}</small><small class="${sinCom?'miss':'ctc'}">${CAR==='ina'?'':sinCom?`${sinCom} comisi${sinCom===1?'ón pendiente':'ones pendientes'}`:'Comisión pagada'}</small></span>${next&&next.cls!=='ok'&&next.cls!=='sin'?`<span class="st ${next.cls}">${esc(next.txt)}</span>`:''}</button>`;
+    const cs=g.ps.filter(viva).map(com),sinCom=cs.filter(c=>!c.sin&&!c.dep).length,todas=cs.length&&cs.every(c=>c.dep),tot=dePersona(k).length,cu=tot===g.ps.length?`${tot} póliza${tot===1?'':'s'}`:`${g.ps.length} de sus ${tot} pólizas`;
+    html+=`<button class="cl" data-per="${esc(k)}"><span class="av">${esc(ini)}</span><span class="cn"><b>${esc(g.name)}</b><small>${cu}</small>${sinCom?`<small class="miss">${sinCom} comisi${sinCom===1?'ón pendiente':'ones pendientes'}</small>`:todas?'<small class="ctc">Comisión pagada</small>':''}</span>${next&&next.cls!=='ok'&&next.cls!=='sin'?`<span class="st ${next.cls}">${esc(next.txt)}</span>`:''}</button>`;
   }
   const otra=CAR==='act'?'inactiva':'activa';
   $('#clList').innerHTML=!loaded?'':(html||`<div class="empty">${q||nFil?'No hay clientes que coincidan.':CAR==='act'?'No hay pólizas activas.':'Aquí van los clientes que ya no renovaron pero pueden volver. Pásalos desde la póliza con "Pasar a cartera inactiva".'}</div>`)+((q||nFil)&&fuera?`<button class="ghost carx" data-car="${CAR==='act'?'ina':'act'}">Ver ${fuera} póliza${fuera===1?'':'s'} que coincide${fuera===1?'':'n'} en la cartera ${otra}</button>`:'');
@@ -312,7 +314,7 @@ function activar(id){
   if(d&&d>=today()){solo();return}
   const a=today(),b=today();b.setFullYear(b.getFullYear()+1);
   confirmBox('¿Volvió a contratar?',`Empieza un periodo nuevo del ${fShort(a)} al ${fShort(b)} y lo de antes queda en "Años anteriores". Después revisas el número de póliza, las fechas y el precio.`,'Sí, volvió a contratar',async()=>{
-    const q=byId(id),n={...q,estatus:'Espera de pago',contactado:'',vigDesde:iso(a),renovacion:iso(b),pagos:[],comisiones:[],historial:d?cierraPeriodo(q):q.historial||[],comDesde:esPlazos(q)?iso(a):''};
+    const q=byId(id),n={...q,estatus:'Espera de pago',contactado:'',vigDesde:iso(a),renovacion:iso(b),pagos:[],comisiones:[],...SIN_COM,historial:d?cierraPeriodo(q):q.historial||[],comDesde:esPlazos(q)?iso(a):''};
     if(await save(n)){close('#ovFicha');openEdit(id);toast('Ya está en la cartera activa. Revisa los datos')}
   },['Solo regresarla a activa',solo,'Cancelar']);
 }
@@ -321,7 +323,7 @@ function renew(id){
   d.setFullYear(d.getFullYear()+1);
   confirmBox('¿Ya renovó?',`La próxima renovación quedará el ${fLong(d)}. Los pagos y la comisión de este año pasan a "Años anteriores" y se empiezan a registrar los del nuevo periodo.`,'Sí, ya renovó',async()=>{
     const hist=cierraPeriodo(p);
-    const n={...p,renovacion:iso(d),contactado:'',estatus:'Espera de pago',pagos:[],comisiones:[],historial:hist,...(p.vigDesde?{vigDesde:p.renovacion}:{}),...(esPlazos(p)?{comDesde:p.renovacion}:{})};
+    const n={...p,renovacion:iso(d),contactado:'',estatus:'Espera de pago',pagos:[],comisiones:[],...SIN_COM,historial:hist,...(p.vigDesde?{vigDesde:p.renovacion}:{}),...(esPlazos(p)?{comDesde:p.renovacion}:{})};
     if(await save(n))toast('Renovada: próxima fecha '+fShort(d));
   });
 }
@@ -384,7 +386,7 @@ function juntar(a,b){
   if(esRen(b,a))[a,b]=[b,a];
   if(esRen(a,b)){
     confirmBox('¿Juntar con su renovación?',`Queda la que vence el ${fShort(parse(a.renovacion))}. La anterior, con sus pagos y comisión, pasa a "Años anteriores".`,'Sí, juntar',async()=>{
-      const n=byId(a.id),v=byId(b.id);if(!n||!v)return;const u=unir(n,{...v,pagos:[],comisiones:[],historial:[]});
+      const n=byId(a.id),v=byId(b.id);if(!n||!v)return;const u=unir(n,{...v,...SIN_COM,pagos:[],comisiones:[],historial:[]});
       if(!(await save({...u,id:n.id,estatus:n.estatus,historial:[...cierraPeriodo(v),...(n.historial||[])]})))return;
       await DB.del('polizas',v.id);P=P.filter(x=>x.id!==v.id);render();toast('Listo, quedó renovada');
     });return;
@@ -477,7 +479,7 @@ function fillFicha(){
   $('#fiAddPay').textContent=y.st==='paid'&&!y.legacy?'Registrar otro pago':'Registrar pago';
   /* comisión */
   const c=com(p);
-  $('#fiComChip').className='pc '+(c.dep?'paid':c.recibido>0?'part':'none');$('#fiComChip').textContent=c.label;
+  $('#fiComChip').className='pc '+(c.sin?'unk':c.dep?'paid':c.recibido>0?'part':'none');$('#fiComChip').textContent=c.label;
   $('#fiAddCom').textContent=c.dep?'Registrar otra comisión':'Ya me pagaron la comisión';$('#fiAddCom').className=c.dep?'ghost':'pri';
   $('#fiComSum').textContent=c.plazos?`${c.monto?money2(c.monto)+' cada pago':'Sin monto de comisión capturado'}. Cobrado este periodo: ${money2(c.recibido)}.${c.pend.length?' Falta: '+c.pend.map(x=>mesTxt(x.key)).join(', ')+'.':''}`
     :(c.monto?`Comisión ${money2(c.monto)}${c.pct?' ('+c.pct+'%)':''}`:'Sin monto de comisión capturado')+(c.neto?` · neta ${money2(c.neto)}`:'')+(c.legacy?'. Según tu Excel ya se cobró, sin fecha registrada.':'');
@@ -547,8 +549,6 @@ $('#paySave').addEventListener('click',async()=>{
     if(pay(n).st==='paid'&&n.estatus==='Espera de pago')n.estatus='Vigente';
   }else{
     n={...p,comisiones:[...(('comisiones' in p)?p.comisiones:[]),reg]};
-    // si la póliza no tenía comisión capturada, se queda con esta para la próxima vez
-    if(m&&!comOf(p).monto&&!num(p.cuotaCom)){if(reg.cuota)n.cuotaCom=m;n.comMonto=r2(reg.cuota?m*nPagos(p):m)}
   }
   pagando=true;const bien=await save(n);pagando=false;
   if(bien){close('#ovPay');const y=pay(n);toast(payMode==='pago'?(y.st==='paid'&&!y.plazos?'Pago registrado: póliza pagada':`Pago registrado: ${y.label}`):'Comisión registrada')}
@@ -711,6 +711,7 @@ async function guardaPoliza(seguro){
     if(!(FORMAS[n.formaPago]>1)){n.cuotaMonto=n.cuotaCom=0;n.comDesde=''}
     if(!id){n.pagos=[];n.comisiones=[]}
     if(renueva&&id){
+      if(Object.keys(SIN_COM).every(k=>num(el[k].value)===num(numVals(base)[k])))Object.assign(n,SIN_COM);
       n.historial=cierraPeriodo(base);n.pagos=[];n.comisiones=[];n.contactado='';n.noRep=false;
       n.estatus='Espera de pago';if(FORMAS[n.formaPago]>1)n.comDesde=n.vigDesde&&n.vigDesde>=base.renovacion?n.vigDesde:base.renovacion||n.vigDesde;
       if(n.vigDesde&&n.vigDesde===base.vigDesde)n.vigDesde=base.renovacion;
@@ -763,7 +764,7 @@ $('#diasAl').addEventListener('change',async e=>{const v=Math.max(1,Math.min(60,
 /* comisiones de meses que vienen, para programar avisos */
 function cobrosFuturos(){
   const hoy=iso(today()),out=[];
-  for(const p of P)if(viva(p))for(const c of cuotas(p))if(c.fecha>hoy&&c.cuenta&&!c.com)out.push({p,key:c.key,fecha:c.fecha,titulo:`Cobrar comisión: ${p.nombre}${p.datos?' – '+p.datos:''}`,cuerpo:`${mesTxt(c.key)}${cuotaCom(p)?' · '+money2(cuotaCom(p)):''}${p.asesor?' · '+p.asesor:''}${p.poliza?' · Póliza '+p.poliza:''}`});
+  for(const p of P)if(viva(p)&&!com(p).sin)for(const c of cuotas(p))if(c.fecha>hoy&&c.cuenta&&!c.com)out.push({p,key:c.key,fecha:c.fecha,titulo:`Cobrar comisión: ${p.nombre}${p.datos?' – '+p.datos:''}`,cuerpo:`${mesTxt(c.key)}${cuotaCom(p)?' · '+money2(cuotaCom(p)):''}${p.asesor?' · '+p.asesor:''}${p.poliza?' · Póliza '+p.poliza:''}`});
   return out;
 }
 /* calendario */
@@ -1275,8 +1276,7 @@ function ponerAuto(o,ks){
 /* lo capturado en "Nueva" pasa a la póliza que ya existía, como su renovación */
 function aRenovar(p){
   editId=p.id;renueva=true;editFiles=[...(p.archivos||[]),...editFiles.filter(f=>!(p.archivos||[]).some(x=>x.id===f.id))];drawFiles();
-  const nv=numVals(p);if(!nv.comPct&&nv.comMonto&&nv.valor)nv.comPct=r2(nv.comMonto/nv.valor*100);
-  if(num(E.valor.value)&&!num(E.comMonto.value)&&nv.comPct){E.comPct.value=E.comPct.value||nv.comPct;autoCom();aCuotas()}
+  const nv=numVals(p);Object.assign(nv,SIN_COM);
   for(const k of [...FIELDS,...NUMF]){const e=E[k];if(!e||k==='estatus'||k==='comDesde')continue;if(!e.value.trim()||e.value==='0')e.value=NUMF.includes(k)?nv[k]||'':p[k]??''}
   if(!leePers().some(x=>x.nombre))dibPers(p.personas||[]);verPlazos();verClase();verCom();
   $('#edTitle').textContent='Renovar póliza';$('#edExtra').hidden=true;$('#repMsg').hidden=true;
@@ -1295,12 +1295,12 @@ async function autoLlenar(file,otra){
     if(ant){
       if(!act){const fs=editFiles,nu=nuevos;openEdit(ant.id);editFiles=[...editFiles,...fs];nuevos=nu;drawFiles()}
       renueva=true;
-      if(!num(E.comPct.value)&&num(E.comMonto.value)&&num(E.valor.value))E.comPct.value=r2(num(E.comMonto.value)/num(E.valor.value)*100);
+      for(const k in SIN_COM)E[k].value='';
       ponerAuto(o,ks.filter(k=>k!=='nombre'&&!(k==='datos'&&E.datos.value)&&!(k==='asesor'&&E.asesor.value)));if(o.personas)dibPers(o.personas);
       if(!o.vigDesde)E.vigDesde.value=ant.renovacion;
       verCom();$('#repMsg').hidden=true;$('#edTitle').textContent='Renovar póliza';$('#edExtra').hidden=true;
       const sinV=!o.valor?'<br><span class="miss">No encontré el precio nuevo: revisa el valor.</span>':'';
-      msg.innerHTML=`<b>Es la renovación de ${esc(ant.nombre)}${ant.datos?' ('+esc(ant.datos)+')':''}.</b> Al guardar quedará vigente hasta el ${esc(fShort(parse(o.renovacion)))} y dejará de salir vencida. Lo anterior pasa a "Años anteriores".${sinV}${act?'':'<br><button type="button" class="ghost" id="noRen">No, es otra póliza</button>'}`;
+      msg.innerHTML=`<b>Es la renovación de ${esc(ant.nombre)}${ant.datos?' ('+esc(ant.datos)+')':''}.</b> Al guardar quedará vigente hasta el ${esc(fShort(parse(o.renovacion)))} y dejará de salir vencida. La comisión de este año se captura aparte. Lo anterior pasa a "Años anteriores".${sinV}${act?'':'<br><button type="button" class="ghost" id="noRen">No, es otra póliza</button>'}`;
       autoArch=file;borrador();return;
     }
     if(ks.filter(k=>k!=='tipo'&&k!=='seguro').length<1){msg.innerHTML='No pude reconocer los datos en este archivo. <b>Quedó adjunto</b>; captúralos a mano.';return}
@@ -1338,7 +1338,7 @@ async function doImport(replace){
       if(P.some(x=>misma(x,p)&&!esRen(p,x))){skipped++;continue}
       if(!a){quedan.push(p);continue}
       const nv=Object.fromEntries(Object.entries(p).filter(([k,v])=>!['id','archivos','contactado'].includes(k)&&v!==''&&v!==0&&v!==undefined));
-      const n={...a,...nv,id:a.id,contactado:'',historial:cierraPeriodo(a),vigDesde:p.vigDesde||a.renovacion,pagos:[],comisiones:[]};
+      const n={...a,...SIN_COM,...nv,id:a.id,contactado:'',historial:cierraPeriodo(a),vigDesde:p.vigDesde||a.renovacion,pagos:[],comisiones:[]};
       for(const k of ['estadoPago','pagoComision','comDep'])if(!(k in nv))delete n[k];
       if('estadoPago' in nv||'pagoComision' in nv){delete n.pagos;delete n.comisiones}
       if(await save(n)){hechas.add(a.id);renov++}

@@ -54,7 +54,7 @@ header.top p{margin:2px 0 0;opacity:.92;font-size:14px}
     <div class="kpis">
       <button class="kpi" data-go="avisos"><div class="big" id="kUrg">–</div><span>vencen ≤10 días</span></button>
       <button class="kpi" data-go="avisos"><div class="big" id="kVen">–</div><span>vencidas</span></button>
-      <button class="kpi" data-go="clientes"><div class="big" id="kTot">–</div><span>pólizas</span></button>
+      <button class="kpi" data-go="clientes"><div class="big" id="kTot">–</div><span>clientes</span></button>
     </div>
   </div>
 </header>
@@ -170,9 +170,9 @@ main{padding:14px 0 10px}
   <section id="v-pagos" hidden>
     <label class="pagl" id="pagAseL" hidden><select id="pagAse" aria-label="Ver pagos de un asesor"></select></label>
     <div class="kgrid">
-      <div class="kbox hot"><div class="big" id="kSaldo">–</div><span>por cobrar a clientes</span></div>
-      <div class="kbox"><div class="big" id="kCom">–</div><span>comisiones por recibir</span></div>
-      <div class="kbox"><div class="big" id="kMes">–</div><span>cobrado este mes</span></div>
+      <div class="kbox hot"><div class="big" id="kSaldo">–</div><span>clientes que deben</span></div>
+      <div class="kbox"><div class="big" id="kCom">–</div><span>clientes con comisión pendiente</span></div>
+      <div class="kbox"><div class="big" id="kMes">–</div><span>clientes que pagaron este mes</span></div>
     </div>
     <details class="sec hot" data-k="saldo"><summary><span class="t"><h2>Clientes que deben</h2></span><span class="n" id="nSaldo">0</span></summary><div class="rows" id="lSaldo"></div></details>
     <details class="sec" data-k="com"><summary><span class="t"><h2>Comisiones por recibir</h2></span><span class="n" id="nCom">0</span></summary><div class="rows" id="lCom"></div><div class="pedir" id="pedir"></div></details>

@@ -139,10 +139,8 @@ main{padding:14px 0 10px}
   .chips button{flex:none;min-height:36px;border-color:var(--line);font-size:14px;padding:0 12px}
   .chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
   .cl{border:1.5px solid var(--line);border-radius:14px;margin-bottom:8px;overflow:hidden}
-  .cl>summary{list-style:none;display:flex;align-items:center;gap:12px;padding:10px 14px;cursor:pointer;min-height:56px}
-  .cl>summary::-webkit-details-marker{display:none}
+  .cl{width:100%;text-align:left;font-weight:400;display:flex;align-items:center;gap:12px;padding:10px 14px;cursor:pointer;min-height:56px}
   .av{width:40px;height:40px;border-radius:50%;background:var(--soft);display:grid;place-items:center;font-weight:700;flex:none}
-  .cl[open]>summary{background:var(--soft)}
   .cl .cn{flex:1}
   .cl .cn b{display:block;line-height:1.25}
   .cl .cn small{color:var(--mut);font-size:13px}
@@ -324,6 +322,17 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
 .toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:600;display:none;z-index:20;max-width:90vw}
 </style>
 
+<div class="ov" id="ovPer" role="dialog" aria-modal="true" aria-labelledby="peName">
+  <div class="sheet">
+    <div class="shd"><div><h2 id="peName"></h2><div class="note" id="peSub"></div></div><button class="x" data-close aria-label="Cerrar">✕</button></div>
+    <p class="peres" id="peRes"></p>
+    <div class="rows" id="peList"></div>
+    <button class="pri" id="peOtra" style="width:100%;margin-top:12px">+ Agregar otra póliza</button>
+    <div class="big2"><a class="lk" id="peTel">Llamar</a><a class="lk" id="peWa" target="_blank" rel="noopener">WhatsApp</a></div>
+    <div id="peAj" style="margin-top:16px"></div>
+  </div>
+</div>
+
 <div class="ov" id="ovFicha" role="dialog" aria-modal="true" aria-labelledby="fiName">
   <div class="sheet">
     <div class="shd"><div><h2 id="fiName"></h2><div class="note" id="fiSub"></div></div><button class="x" data-close aria-label="Cerrar">✕</button></div>
@@ -336,6 +345,7 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
       <button class="ghost" id="fiCopy">Copiar no. de póliza</button>
       <button class="ghost" id="fiRenew">Ya renovó (+1 año)</button>
       <button class="ghost" id="fiEdit">Editar datos</button>
+      <button class="ghost full" id="fiPer" hidden></button>
       <button class="ghost full" id="fiOtra">+ Otra póliza de este cliente</button>
     </div>
     <div class="pbox">
@@ -369,7 +379,7 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
       <div class="note" id="autoRef"></div>
       <div id="autoMsg" aria-live="polite"></div>
     </div>
-    <form class="form" id="fEdit">
+    <form class="form" id="fEdit" novalidate>
       <label class="w">Cliente *<input name="nombre" required autocomplete="off" list="dlCli"></label>
       <label>Teléfono<input name="telefono" inputmode="tel" autocomplete="off"></label>
       <label>Empresa<input name="empresa" autocomplete="off"></label>
@@ -398,14 +408,14 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
       </div>
       <label class="w" data-cl="inmueble persona" hidden>Suma asegurada ($)<input name="suma" inputmode="decimal" autocomplete="off"></label>
       <label>Vigencia desde<input name="vigDesde" type="date"></label>
-      <label>Vigencia hasta (renovación) *<input name="renovacion" type="date" required></label>
+      <label>Vigencia hasta (renovación)<input name="renovacion" type="date"></label>
       <label>Estatus<select name="estatus"><option>Vigente</option><option>Espera de pago</option><option>Cancelada</option></select></label>
       <label>Asesor<input name="asesor" list="dlAse" autocomplete="off"></label>
       <label>Valor de la póliza ($)<input name="valor" inputmode="decimal" autocomplete="off"></label>
       <label>% de comisión<input name="comPct" inputmode="decimal" autocomplete="off"></label>
       <label>Comisión ($)<input name="comMonto" inputmode="decimal" autocomplete="off"></label>
       <label>Comisión neta ($)<input name="comNeto" inputmode="decimal" autocomplete="off"></label>
-      <label class="w">Periodicidad de pago<select name="formaPago"><option>Contado</option><option>Mensual</option><option>Bimestral</option><option>Trimestral</option><option>Cuatrimestral</option><option>Semestral</option></select></label>
+      <label class="w">Periodicidad de pago<select name="formaPago"><option value="">Elige cada cuánto paga</option><option value="Contado">Anual (un solo pago)</option><option>Mensual</option><option>Bimestral</option><option>Trimestral</option><option>Cuatrimestral</option><option>Semestral</option></select></label>
       <div class="plz" id="plazosBox" hidden>
         <label><span id="cuMontoT">Pago de cada mes ($)</span><input name="cuotaMonto" inputmode="decimal" autocomplete="off"></label>
         <label><span id="cuComT">Comisión de cada mes ($)</span><input name="cuotaCom" inputmode="decimal" autocomplete="off"></label>
@@ -446,7 +456,7 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
 <div class="ov" id="ovPay" role="dialog" aria-modal="true" aria-labelledby="payTitle">
   <div class="sheet">
     <div class="shd"><div><h2 id="payTitle">Registrar pago</h2><div class="note" id="paySub"></div></div><button class="x" data-close aria-label="Cerrar">✕</button></div>
-    <form class="form" id="fPay">
+    <form class="form" id="fPay" novalidate>
       <div class="qk" id="payQk"></div>
       <label>Fecha *<input name="fecha" type="date" required></label>
       <label>Monto ($) *<input name="monto" inputmode="decimal" required autocomplete="off"></label>
@@ -476,7 +486,7 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
   <div class="sheet">
     <h2 id="cfTitle">¿Seguro?</h2>
     <p id="cfTxt"></p>
-    <div class="rowb"><button class="acc" id="cfYes">Sí</button><button class="ghost" data-close>Cancelar</button></div>
+    <div class="rowb"><button class="acc" id="cfYes">Sí</button><button class="ghost" id="cfAlt" hidden></button><button class="ghost" id="cfNo" data-close>Cancelar</button></div>
   </div>
 </div>
 <div class="toast" id="toast" role="status"></div>
@@ -511,7 +521,6 @@ header.top h1{letter-spacing:-.03em}
 .welcome{border:0;background:linear-gradient(160deg,light-dark(#ffffff,#111a2c),light-dark(#eef4ff,#14203a))}
 .welcome .opts button.acc small{opacity:.9}
 .kbox.hot{background:var(--grad);border:0;box-shadow:0 10px 24px rgb(37 99 235/.25)}
-.cl[open]>summary{background:var(--soft)}
 .av{background:light-dark(#dbe7ff,#1c2b4d);color:var(--accink)}
 .letter{color:var(--accink);font-size:16px;margin:18px 6px 8px}
 .chips button{background:var(--card);border-color:var(--line)}
@@ -558,6 +567,7 @@ main.wrap{padding-top:16px;padding-bottom:16px}
 .nest{background:rgb(255 255 255/.16);border:0;color:#fff;border-radius:20px;min-height:32px;padding:4px 14px;margin-top:8px;font-size:13px}
 #boxCta .ojo{background:var(--soft);border-radius:12px;padding:12px;margin:0;color:var(--ink);font-size:14px}
 #boxCta .cerr{margin:0;color:var(--red);font-weight:600;font-size:14px}#boxCta .cerr:empty,#ctaEst:empty{display:none}
+.peres{margin:4px 0 12px;font-size:16px}.pol1{border:1px solid var(--line)!important;border-radius:14px;margin-bottom:8px;align-items:flex-start}.pol1 .main{gap:2px}.pol1 .paga{font-weight:700;color:var(--accink);font-size:15px}#ovConf .rowb{flex-wrap:wrap}
 .goog{display:flex;align-items:center;justify-content:center;gap:12px;min-height:54px;border-radius:14px;border:1.5px solid var(--line);background:#fff;color:#1f2937;font-weight:700;text-decoration:none;margin-top:10px}
 #boxCta .ojo p{color:var(--ink);margin:0;font-size:15px}#boxCta .ojo b{display:block;font-size:44px;line-height:1.2;text-align:center;color:var(--accink)}#boxCta .cpriv{font-size:13px;margin:12px 0 0}
 /* computadora */

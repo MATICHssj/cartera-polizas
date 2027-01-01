@@ -128,6 +128,7 @@ main{padding:14px 0 10px}
     </div>
     <details class="sec hot" data-k="urg"><summary><span class="t"><h2 id="tUrg">Vencen en 10 días o menos</h2></span><span class="n" id="nUrg">0</span></summary><div class="rows" id="lUrg"></div><button class="allbtn" id="allUrg" hidden>Mandar recordatorio a todos, uno por uno</button></details>
     <details class="sec" data-k="coma" hidden><summary><span class="t"><h2>Comisiones por cobrar</h2></span><span class="n" id="nComA">0</span></summary><div class="rows" id="lComA"></div></details>
+    <details class="sec" data-k="rep" hidden><summary><span class="t"><h2>Pólizas repetidas</h2></span><span class="n" id="nRep">0</span></summary><div class="rows" id="lRep"></div></details>
     <details class="sec" data-k="ven"><summary><span class="t"><h2>Ya vencidas</h2></span><span class="n" id="nVen">0</span></summary><div class="rows" id="lVen"></div></details>
     <details class="sec" data-k="pro"><summary><span class="t"><h2>Próximos 30 días</h2></span><span class="n" id="nPro">0</span></summary><div class="rows" id="lPro"></div></details>
   </section>
@@ -147,16 +148,20 @@ main{padding:14px 0 10px}
   .letter{font-family:"Sofia Sans Condensed",sans-serif;font-weight:800;font-size:20px;color:var(--mut);margin:14px 4px 6px}
   </style>
   <section id="v-clientes" hidden>
+    <div class="seg" role="group" aria-label="Cartera"><button id="carAct" data-car="act" aria-pressed="true">Activa</button><button id="carIna" data-car="ina" aria-pressed="false">Inactiva</button></div>
     <div class="sbar">
       <input type="search" id="q" placeholder="Buscar cliente, póliza, auto, aseguradora…" aria-label="Buscar">
     </div>
     <div class="fils" id="fils">
+      <select id="fCom" data-fil="com" aria-label="Filtrar por comisión"></select>
       <select id="fAse" data-fil="ase" aria-label="Filtrar por asesor"></select>
+      <details class="mas" id="masFil"><summary>Más filtros</summary><div class="fils">
       <select id="fRam" data-fil="ram" aria-label="Filtrar por tipo de seguro"></select>
       <select id="fSeg" data-fil="seg" aria-label="Filtrar por aseguradora"></select>
       <select id="fPag" data-fil="pag" aria-label="Filtrar por pago"></select>
       <select id="fVen" data-fil="ven" aria-label="Filtrar por vencimiento"></select>
       <select id="fForma" data-fil="forma" aria-label="Filtrar por forma de pago"></select>
+      </div></details>
     </div>
     <div class="filr"><span id="filInfo" aria-live="polite"></span><button class="ghost" id="filClr" hidden>Quitar filtros</button></div>
     <div id="clList"></div>
@@ -329,6 +334,7 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
     <div class="rows" id="peList"></div>
     <button class="pri" id="peOtra" style="width:100%;margin-top:12px">+ Agregar otra póliza</button>
     <div class="big2"><a class="lk" id="peTel">Llamar</a><a class="lk" id="peWa" target="_blank" rel="noopener">WhatsApp</a></div>
+    <button class="ghost" id="peBaja" style="width:100%;margin-top:8px"></button>
     <div id="peAj" style="margin-top:16px"></div>
   </div>
 </div>
@@ -341,12 +347,22 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
     <div class="fstate" id="fiState"></div>
     <div class="big2">
       <button class="acc full" id="fiMsg">Enviar recordatorio</button>
-      <a class="lk" id="fiTel">Llamar</a>
-      <button class="ghost" id="fiCopy">Copiar no. de póliza</button>
       <button class="ghost" id="fiRenew">Ya renovó (+1 año)</button>
       <button class="ghost" id="fiEdit">Editar datos</button>
       <button class="ghost full" id="fiPer" hidden></button>
+      <details class="mas full"><summary>Más opciones</summary><div class="big2">
+      <a class="lk" id="fiTel">Llamar</a>
+      <button class="ghost" id="fiCopy">Copiar no. de póliza</button>
       <button class="ghost full" id="fiOtra">+ Otra póliza de este cliente</button>
+      <button class="ghost full" id="fiBaja">Pasar a cartera inactiva</button>
+      </div></details>
+      <button class="pri full" id="fiAlta" hidden>Volvió a contratar</button>
+    </div>
+    <div class="pbox">
+      <div class="phd"><b>Comisión</b><span class="pc" id="fiComChip"></span></div>
+      <div class="note" id="fiComSum"></div>
+      <ul class="plist" id="fiComs"></ul>
+      <button class="ghost" id="fiAddCom" style="width:100%">Registrar comisión cobrada</button>
     </div>
     <div class="pbox">
       <div class="phd"><b>Pago del cliente</b><span class="pc" id="fiPayChip"></span></div>
@@ -355,12 +371,6 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
       <ul class="plist" id="fiCuotas"></ul>
       <ul class="plist" id="fiPagos"></ul>
       <button class="pri" id="fiAddPay" style="width:100%">Registrar pago</button>
-    </div>
-    <div class="pbox">
-      <div class="phd"><b>Comisión</b><span class="pc" id="fiComChip"></span></div>
-      <div class="note" id="fiComSum"></div>
-      <ul class="plist" id="fiComs"></ul>
-      <button class="ghost" id="fiAddCom" style="width:100%">Registrar comisión cobrada</button>
     </div>
     <details class="pbox" id="fiHistBox"><summary><b>Años anteriores</b></summary><ul class="plist" id="fiHist"></ul></details>
     <dl class="kv" id="fiKv"></dl>
@@ -382,9 +392,9 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
     <form class="form" id="fEdit" novalidate>
       <label class="w">Cliente *<input name="nombre" required autocomplete="off" list="dlCli"></label>
       <label>Teléfono<input name="telefono" inputmode="tel" autocomplete="off"></label>
-      <label>Empresa<input name="empresa" autocomplete="off"></label>
       <label>Aseguradora<input name="seguro" list="dlSeg" autocomplete="off"></label>
       <label>Número de póliza<input name="poliza" autocomplete="off"></label>
+      <div class="w ojo2" id="repMsg" role="alert" hidden></div>
       <label>Tipo de seguro<input name="tipo" list="dlTipo" autocomplete="off"></label>
       <label><span id="datosT">Descripción</span><input name="datos" autocomplete="off"></label>
       <div class="plz" data-cl="auto" hidden>
@@ -409,12 +419,11 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
       <label class="w" data-cl="inmueble persona" hidden>Suma asegurada ($)<input name="suma" inputmode="decimal" autocomplete="off"></label>
       <label>Vigencia desde<input name="vigDesde" type="date"></label>
       <label>Vigencia hasta (renovación)<input name="renovacion" type="date"></label>
-      <label>Estatus<select name="estatus"><option>Vigente</option><option>Espera de pago</option><option>Cancelada</option></select></label>
       <label>Asesor<input name="asesor" list="dlAse" autocomplete="off"></label>
       <label>Valor de la póliza ($)<input name="valor" inputmode="decimal" autocomplete="off"></label>
       <label>% de comisión<input name="comPct" inputmode="decimal" autocomplete="off"></label>
       <label>Comisión ($)<input name="comMonto" inputmode="decimal" autocomplete="off"></label>
-      <label>Comisión neta ($)<input name="comNeto" inputmode="decimal" autocomplete="off"></label>
+      <label class="w" id="comPagL">¿Ya te pagaron la comisión?<select name="comPag"><option value="">Todavía no</option><option value="si">Sí, ya me la pagaron</option></select></label>
       <label class="w">Periodicidad de pago<select name="formaPago"><option value="">Elige cada cuánto paga</option><option value="Contado">Anual (un solo pago)</option><option>Mensual</option><option>Bimestral</option><option>Trimestral</option><option>Cuatrimestral</option><option>Semestral</option></select></label>
       <div class="plz" id="plazosBox" hidden>
         <label><span id="cuMontoT">Pago de cada mes ($)</span><input name="cuotaMonto" inputmode="decimal" autocomplete="off"></label>
@@ -422,7 +431,12 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
         <label class="w">Recordarme cobrar la comisión desde<input name="comDesde" type="date"></label>
         <p class="note">El valor y la comisión de arriba son de todo el año. Si lo que tenías capturado era de un solo pago, escríbelo aquí y el total se corrige solo.</p>
       </div>
+      <details class="mas w" id="masDatos"><summary>Más datos (opcional)</summary><div class="form">
+      <label>Empresa<input name="empresa" autocomplete="off"></label>
+      <label>Estatus<select name="estatus"><option>Vigente</option><option>Espera de pago</option><option>Inactiva</option><option>Cancelada</option></select></label>
+      <label>Comisión neta ($)<input name="comNeto" inputmode="decimal" autocomplete="off"></label>
       <label class="w">Comentarios<textarea name="comentarios"></textarea></label>
+      </div></details>
       <div class="files">
         <b>Archivos de la póliza</b>
         <ul id="fileList"></ul>
@@ -541,7 +555,7 @@ nav.tabs button.add{background:var(--grad);box-shadow:0 6px 16px rgb(37 99 235/.
 .lk{background:var(--card);border-color:var(--line)}
 .toast{border-radius:14px;box-shadow:0 10px 30px rgb(15 23 42/.3)}
 #apkBtn{background:var(--grad)!important;border:0!important}
-.fils{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.fils{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.fils .mas{grid-column:1/-1}.mas>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;color:var(--accink)}.mas>summary::before{content:"+";width:22px;font-size:20px}.mas[open]>summary::before{content:"–"}.ojo2{background:var(--soft);border-radius:12px;padding:12px;font-size:15px}.ojo2 button{display:block;margin-top:8px}.cl small{display:block}.r.rep .main{cursor:default}.cl small.miss{color:var(--accink)}.cl small.ctc{color:var(--ok)}
 @media(max-width:480px){.fils{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .fils select,.pagl select{width:100%;min-height:44px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font-size:16px;font-weight:600;padding:0 10px;text-overflow:ellipsis}
 .fils select.on,.pagl select.on{border-color:var(--acc);background:var(--soft);color:var(--accink);box-shadow:inset 0 0 0 1px var(--acc)}
@@ -567,6 +581,7 @@ main.wrap{padding-top:16px;padding-bottom:16px}
 .nest{background:rgb(255 255 255/.16);border:0;color:#fff;border-radius:20px;min-height:32px;padding:4px 14px;margin-top:8px;font-size:13px}
 #boxCta .ojo{background:var(--soft);border-radius:12px;padding:12px;margin:0;color:var(--ink);font-size:14px}
 #boxCta .cerr{margin:0;color:var(--red);font-weight:600;font-size:14px}#boxCta .cerr:empty,#ctaEst:empty{display:none}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--soft);border-radius:14px;padding:4px;margin-bottom:10px}.seg button{border:0;background:transparent;border-radius:11px;min-height:44px;color:var(--mut)}.seg button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:var(--sh)}.carx{width:100%;margin-top:10px}.sep{display:block;margin:6px 2px 8px}.pol1.baja{background:var(--soft)}
 .peres{margin:4px 0 12px;font-size:16px}.pol1{border:1px solid var(--line)!important;border-radius:14px;margin-bottom:8px;align-items:flex-start}.pol1 .main{gap:2px}.pol1 .paga{font-weight:700;color:var(--accink);font-size:15px}#ovConf .rowb{flex-wrap:wrap}
 .goog{display:flex;align-items:center;justify-content:center;gap:12px;min-height:54px;border-radius:14px;border:1.5px solid var(--line);background:#fff;color:#1f2937;font-weight:700;text-decoration:none;margin-top:10px}
 #boxCta .ojo p{color:var(--ink);margin:0;font-size:15px}#boxCta .ojo b{display:block;font-size:44px;line-height:1.2;text-align:center;color:var(--accink)}#boxCta .cpriv{font-size:13px;margin:12px 0 0}
@@ -583,7 +598,7 @@ main.wrap{padding-top:16px;padding-bottom:16px}
   #v-avisos .welcome,#v-pagos .kgrid,#v-pagos .pagl{grid-column:1/-1;margin-bottom:0}
   #v-avisos .sec,#v-pagos .sec{margin-bottom:0}
   #v-ajustes:not([hidden]){columns:2;column-gap:16px}#v-ajustes .box{break-inside:avoid}
-  .fils{grid-template-columns:repeat(6,minmax(0,1fr))}.fils select{font-size:14px}
+  .fils{grid-template-columns:repeat(4,minmax(0,1fr))}.fils select{font-size:14px}
   .sheet{width:min(820px,100%)}.toast{bottom:30px}
   #clList .rows .r{padding-left:66px}
 }

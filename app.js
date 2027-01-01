@@ -31,6 +31,8 @@ const formaDe=p=>FORMAS[p.formaPago]?p.formaPago:'Contado';
 const nPagos=p=>FORMAS[formaDe(p)];
 /* cómo se le dice a cada periodicidad; "Contado" es el pago anual de una sola vez */
 const PERL={Contado:'Anual'},perTxt=p=>FORMAS[p.formaPago]?PERL[p.formaPago]||p.formaPago:'Sin periodicidad';
+/* cartera activa o inactiva (ya no renovó, pero puede volver) */
+const viva=p=>!['Inactiva','Cancelada'].includes(p.estatus);
 const clave=s=>norm(s).replace(/\s+/g,' ');
 const esPlazos=p=>nPagos(p)>1&&!!parse(p.renovacion);
 const cuotaMonto=p=>num(p.cuotaMonto)||valorOf(p)/nPagos(p);
@@ -64,8 +66,8 @@ const ramo=p=>{const n=norm(p.tipo);return /^gmm|gastos medicos/.test(n)?'GMM':S
 function porCobrar(){
   const out=[];
   for(const p of P){
-    if(p.estatus==='Cancelada')continue;
-    if(esPlazos(p)){for(const c of cuotas(p))if(c.toca&&c.cuenta&&!c.com)out.push({p,key:c.key,fecha:c.fecha,monto:cuotaCom(p),pagado:c.pagado})}
+    if(p.estatus==='Cancelada')continue;const baja=!viva(p); // de una inactiva solo se cobra lo que el cliente sí pagó
+    if(esPlazos(p)){for(const c of cuotas(p))if(c.toca&&c.cuenta&&!c.com&&(!baja||c.pagado))out.push({p,key:c.key,fecha:c.fecha,monto:cuotaCom(p),pagado:c.pagado})}
     else if(pay(p).st==='paid'){const c=com(p);if(!c.dep)out.push({p,key:'',fecha:'',monto:Math.max(0,c.monto-c.recibido),pagado:true})}
   }
   return out.sort((a,b)=>a.fecha<b.fecha?-1:a.fecha>b.fecha?1:0);
@@ -101,21 +103,23 @@ function com(p){
   }
   const deps=[...(p.comisiones||[])].sort((a,b)=>a.fecha<b.fecha?-1:1);
   const recibido=deps.reduce((s,x)=>s+num(x.monto),0);
-  const dep=deps.length>0&&(c.monto<=0||recibido>=c.monto-0.5);
+  const dep=deps.length>0&&(c.monto<=0||recibido>=c.monto-0.5||deps.some(x=>!num(x.monto)));
   return{...c,dep,recibido,deps,label:dep?'Depositada':recibido>0?'Depósito parcial':'Pendiente'};
 }
+const comChip=p=>{const c=com(p);return `<span class="pc ${c.dep?'paid':c.recibido>0?'part':'none'}">${c.plazos?(c.pend.length?`Falta${c.pend.length===1?'':'n'} ${c.pend.length} comisi${c.pend.length===1?'ón':'ones'}`:'Comisión al corriente'):c.dep?'Comisión pagada':c.recibido>0?'Comisión parcial':'Comisión pendiente'}</span>`};
 const payChip=p=>{const y=pay(p);return `<span class="pc ${y.st}">${esc(y.label)}</span>`};
 let P=[],cfg={},firma='',editId=null,editFiles=[],msgId=null,fichaId=null,loaded=false;
-const FIL={ase:'',ram:'',seg:'',pag:'',ven:'',forma:''};let pagAse='';
+const FIL={com:'',ase:'',ram:'',seg:'',pag:'',ven:'',forma:''};let pagAse='',CAR='act';
 const closedSec=new Set(['pro']);
 
 $('#hoy').textContent='Hoy es '+today().toLocaleDateString('es-MX',{weekday:'long',day:'numeric',month:'long'});
 
 function info(p){
   const d=parse(p.renovacion);
-  if(!d)return{d:null,dias:null,cls:'sin',txt:'Sin fecha'};
+  if(!d)return{d:null,dias:null,cls:'sin',txt:viva(p)?'Sin fecha':p.estatus};
   const dias=Math.round((d-today())/864e5);
-  if(p.estatus==='Cancelada')return{d,dias,cls:'ok',txt:'Cancelada'};
+  if(!viva(p))return{d,dias,cls:'ok',txt:p.estatus};
+  if(dias<=30&&P.some(q=>q.id!==p.id&&viva(q)&&esRen(q,p)))return{d,dias,cls:'ok',txt:'Ya renovada'};
   if(dias<0)return{d,dias,cls:'ven',txt:`Venció hace ${-dias} día${dias===-1?'':'s'}`};
   if(dias===0)return{d,dias,cls:'urg',txt:'Vence hoy'};
   if(dias<=ALERTA)return{d,dias,cls:'urg',txt:`Vence en ${dias} día${dias===1?'':'s'}`};
@@ -138,7 +142,7 @@ function row(p,withName,quick){
   const ctc=p.contactado?`<span class="l3 ctc">Contactado ${esc(fShort(parse(p.contactado)))}</span>`:'';
   return `<div class="r" data-id="${esc(p.id)}">
     <button class="main" data-a="ficha"><span class="l1">${l1}</span><span class="l2">${l2}</span>${ctc}</button>
-    <div class="side"><span class="st ${i.cls}">${esc(i.txt)}</span>${p.estatus==='Cancelada'?'':payChip(p)}${quick?`<button class="${i.cls==='urg'?'acc':'ghost'}" data-a="msg">Mensaje</button>`:''}</div>
+    <div class="side"><span class="st ${i.cls}">${esc(i.txt)}</span>${!viva(p)?'':comChip(p)}${quick?`<button class="${i.cls==='urg'?'acc':'ghost'}" data-a="msg">Mensaje</button>`:''}</div>
   </div>`;
 }
 
@@ -152,7 +156,7 @@ function render(){
   const all=P.map(p=>({p,i:info(p)}));
   const by=c=>all.filter(x=>x.i.cls===c);
   const urg=by('urg').sort((a,b)=>a.i.dias-b.i.dias),ven=by('ven').sort((a,b)=>b.i.dias-a.i.dias),pro=by('pro').sort((a,b)=>a.i.dias-b.i.dias);
-  $('#kUrg').textContent=loaded?urg.length:'–';$('#kVen').textContent=loaded?ven.length:'–';$('#kTot').textContent=loaded?P.length:'–';
+  $('#kUrg').textContent=loaded?urg.length:'–';$('#kVen').textContent=loaded?ven.length:'–';$('#kTot').textContent=loaded?P.filter(viva).length:'–';
   const cob=porCobrar(),cobMes=cob.filter(x=>x.key);
   const nAv=urg.length+ven.length+cobMes.length;$('#bdg').textContent=loaded&&nAv?nAv:'';
   const fill=(id,n,arr,empty)=>{$(n).textContent=arr.length;$(id).innerHTML=!loaded?'':arr.length?arr.map(x=>row(x.p,true,true)).join(''):`<div class="empty">${empty}</div>`};
@@ -163,6 +167,9 @@ function render(){
   const crow=x=>`<div class="r" data-id="${esc(x.p.id)}" data-c="${x.key}"><button class="main" data-a="ficha"><span class="l1">${esc(x.p.nombre)}</span><span class="l2">${x.key?esc(mesTxt(x.key))+' · ':''}${esc(desc(x.p))}</span><span class="l2">${x.p.asesor?'Asesor: '+esc(x.p.asesor):'Sin asesor'}</span></button><div class="side"><span class="money">${x.monto?money2(x.monto):'Sin monto'}</span><button class="ghost" data-a="cobre">Ya la cobré</button></div></div>`;
   $('#nComA').textContent=cobMes.length;$('#lComA').innerHTML=cobMes.map(crow).join('');
   fill('#lVen','#nVen',ven,'No hay pólizas vencidas.');
+  if(loaded&&ven.length)$('#lVen').querySelectorAll('.r .side').forEach(e=>e.insertAdjacentHTML('beforeend','<button class="ghost" data-a="baja">A inactiva</button>'));
+  const reps=loaded?repetidas():[];$('#nRep').textContent=reps.length;
+  $('#lRep').innerHTML=reps.map(([a,b])=>`<div class="r rep"><div class="main"><span class="l1">${esc(a.nombre)}</span><span class="l2">${a.poliza?esc(a.poliza):'Sin número'} · ${esc(desc(a))}</span><span class="l2">${esRen(a,b)||esRen(b,a)?'Está la anterior y su renovación':'Está dos veces'}</span></div><div class="side"><button class="pri" data-j="${esc(a.id)}|${esc(b.id)}">Juntar</button><button class="ghost" data-nr="${esc(b.id)}">No es repetida</button></div></div>`).join('');
   fill('#lPro','#nPro',pro,'Nada en los próximos 30 días.');
   document.querySelectorAll('#v-avisos details').forEach(d=>d.open=!closedSec.has(d.dataset.k));
 
@@ -171,7 +178,7 @@ function render(){
   if(pagAse&&!ases.includes(pagAse))pagAse='';
   opts($('#pagAse'),'Todos los asesores',ases.map(a=>[a,a]),pagAse);$('#pagAseL').hidden=ases.length<2;
   const deAse=p=>!pagAse||p.asesor===pagAse;
-  const act=P.filter(p=>p.estatus!=='Cancelada'&&deAse(p));
+  const act=P.filter(p=>viva(p)&&deAse(p));
   const debe=act.filter(p=>['none','part'].includes(pay(p).st)).sort((a,b)=>(a.renovacion||'9')<(b.renovacion||'9')?-1:1);
   const comPend=cob.filter(x=>deAse(x.p));
   const unk=act.filter(p=>pay(p).st==='unk');
@@ -197,28 +204,33 @@ function render(){
 
   /* filtros de clientes */
   const uniq=f=>[...new Map(P.map(f).filter(Boolean).map(v=>[norm(v),v])).values()].sort((a,b)=>a.localeCompare(b)).map(v=>[v,v]);
+  opts($('#fCom'),'Comisión',[['no','Pendiente'],['si','Pagada']],FIL.com);
   opts($('#fAse'),'Asesor',uniq(p=>p.asesor),FIL.ase);
   opts($('#fRam'),'Tipo de seguro',uniq(ramo),FIL.ram);
   opts($('#fSeg'),'Aseguradora',uniq(p=>p.seguro),FIL.seg);
   opts($('#fForma'),'Periodicidad',[...new Set(P.map(perTxt))].sort().map(v=>[v,v]),FIL.forma);
-  opts($('#fPag'),'Pago',[['debe','Deben'],['pagada','Pagadas o al corriente'],['unk','Sin registro de pago'],['com','Comisión por cobrar'],['sinpol','Sin no. de póliza']],FIL.pag);
+  opts($('#fPag'),'Pago',[['debe','Deben'],['pagada','Pagadas o al corriente'],['unk','Sin registro de pago'],['sinpol','Sin no. de póliza']],FIL.pag);
   opts($('#fVen'),'Vencimiento',[['ven','Ya vencidas'],['30','Próximos 30 días'],['60','Próximos 60 días'],['90','Próximos 90 días'],['sin','Sin fecha']],FIL.ven);
-  const q=norm($('#q').value),conCom=new Set(cob.map(x=>x.p.id));
+  const q=norm($('#q').value);
   const match=p=>{
+    if(FIL.com&&com(p).dep!==(FIL.com==='si'))return false;
     if(FIL.ase&&norm(p.asesor)!==norm(FIL.ase))return false;
     if(FIL.ram&&norm(ramo(p))!==norm(FIL.ram))return false;
     if(FIL.seg&&norm(p.seguro)!==norm(FIL.seg))return false;
     if(FIL.forma&&perTxt(p)!==FIL.forma)return false;
     if(FIL.pag){
-      const st=pay(p).st,viva=p.estatus!=='Cancelada';
-      if(FIL.pag==='sinpol'?p.poliza:FIL.pag==='com'?!conCom.has(p.id):FIL.pag==='debe'?!(viva&&['none','part'].includes(st)):FIL.pag==='unk'?st!=='unk':st!=='paid')return false;
+      const st=pay(p).st,vale=viva(p);
+      if(FIL.pag==='sinpol'?p.poliza:FIL.pag==='debe'?!(vale&&['none','part'].includes(st)):FIL.pag==='unk'?st!=='unk':st!=='paid')return false;
     }
-    if(FIL.ven){const i=info(p);if(FIL.ven==='sin'?i.d:FIL.ven==='ven'?i.cls!=='ven':!(i.dias!==null&&i.dias>=0&&i.dias<=+FIL.ven&&p.estatus!=='Cancelada'))return false}
+    if(FIL.ven){const i=info(p);if(FIL.ven==='sin'?i.d:FIL.ven==='ven'?i.cls!=='ven':!(i.dias!==null&&i.dias>=0&&i.dias<=+FIL.ven&&viva(p)))return false}
     return !q||norm([p.nombre,p.poliza,p.datos,p.seguro,p.empresa,p.telefono,p.tipo,p.asesor,p.placas,p.serie,p.direccion,...(p.personas||[]).map(x=>x.nombre)].join(' ')).includes(q);
   };
   const nFil=Object.values(FIL).filter(Boolean).length;
   const groups=new Map();
-  for(const p of P){if(!match(p))continue;const k=clave(p.nombre);if(!groups.has(k))groups.set(k,{name:p.nombre,tel:p.telefono,ps:[]});const g=groups.get(k);g.ps.push(p);if(!g.tel&&p.telefono)g.tel=p.telefono}
+  let fuera=0;const nAct=P.filter(viva).length;
+  $('#carAct').textContent=`Activa (${nAct})`;$('#carIna').textContent=`Inactiva (${P.length-nAct})`;
+  for(const b of ['act','ina'])$(b==='act'?'#carAct':'#carIna').setAttribute('aria-pressed',CAR===b);
+  for(const p of P){if(!match(p))continue;if(viva(p)!==(CAR==='act')){fuera++;continue}const k=clave(p.nombre);if(!groups.has(k))groups.set(k,{name:p.nombre,tel:p.telefono,ps:[]});const g=groups.get(k);g.ps.push(p);if(!g.tel&&p.telefono)g.tel=p.telefono}
   const gs=[...groups.entries()].sort((a,b)=>a[0].localeCompare(b[0]));
   const nPol=gs.reduce((s,[,g])=>s+g.ps.length,0);
   $('#filInfo').textContent=!loaded||!P.length?'':`${gs.length} cliente${gs.length===1?'':'s'} · ${nPol} póliza${nPol===1?'':'s'}`;
@@ -229,16 +241,17 @@ function render(){
     g.ps.sort((a,b)=>(a.renovacion||'9')<(b.renovacion||'9')?-1:1);
     const next=g.ps.map(info).sort((a,b)=>{const r=x=>x.cls==='urg'?0:x.cls==='ven'?1:x.cls==='pro'?2:3;return r(a)-r(b)})[0];
     const ini=g.name.split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
-    const tot=dePersona(k).length,cu=tot===g.ps.length?`${tot} póliza${tot===1?'':'s'}`:`${g.ps.length} de sus ${tot} pólizas`;
-    html+=`<button class="cl" data-per="${esc(k)}"><span class="av">${esc(ini)}</span><span class="cn"><b>${esc(g.name)}</b><small>${cu} · ${esc(resumenPer(g.ps))}</small></span>${next&&next.cls!=='ok'&&next.cls!=='sin'?`<span class="st ${next.cls}">${esc(next.txt)}</span>`:''}</button>`;
+    const sinCom=g.ps.filter(p=>viva(p)&&!com(p).dep).length,tot=dePersona(k).length,cu=tot===g.ps.length?`${tot} póliza${tot===1?'':'s'}`:`${g.ps.length} de sus ${tot} pólizas`;
+    html+=`<button class="cl" data-per="${esc(k)}"><span class="av">${esc(ini)}</span><span class="cn"><b>${esc(g.name)}</b><small>${cu}</small><small class="${sinCom?'miss':'ctc'}">${CAR==='ina'?'':sinCom?`${sinCom} comisi${sinCom===1?'ón pendiente':'ones pendientes'}`:'Comisión pagada'}</small></span>${next&&next.cls!=='ok'&&next.cls!=='sin'?`<span class="st ${next.cls}">${esc(next.txt)}</span>`:''}</button>`;
   }
-  $('#clList').innerHTML=!loaded?'':html||'<div class="empty">No hay clientes que coincidan.</div>';
+  const otra=CAR==='act'?'inactiva':'activa';
+  $('#clList').innerHTML=!loaded?'':(html||`<div class="empty">${q||nFil?'No hay clientes que coincidan.':CAR==='act'?'No hay pólizas activas.':'Aquí van los clientes que ya no renovaron pero pueden volver. Pásalos desde la póliza con "Pasar a cartera inactiva".'}</div>`)+((q||nFil)&&fuera?`<button class="ghost carx" data-car="${CAR==='act'?'ina':'act'}">Ver ${fuera} póliza${fuera===1?'':'s'} que coincide${fuera===1?'':'n'} en la cartera ${otra}</button>`:'');
   $('#dlAse').innerHTML=[...new Set(P.map(p=>p.asesor).filter(Boolean))].map(a=>`<option>${esc(a)}</option>`).join('');
   $('#dlCli').innerHTML=[...new Set(P.map(p=>p.nombre).filter(Boolean))].map(a=>`<option>${esc(a)}</option>`).join('');
   if(fichaId&&$('#ovFicha').classList.contains('on'))fillFicha();
   if(perK&&$('#ovPer').classList.contains('on'))fillPer();
   $('#welcome').hidden=!loaded||P.length>0;
-  document.querySelectorAll('#v-avisos details.sec').forEach(d=>d.hidden=loaded&&(!P.length||(d.dataset.k==='coma'&&!cobMes.length)));
+  document.querySelectorAll('#v-avisos details.sec').forEach(d=>d.hidden=loaded&&(!P.length||(d.dataset.k==='coma'&&!cobMes.length)||(d.dataset.k==='rep'&&!reps.length)));
   const lb=cfg.ultimoRespaldo?Math.round((today()-parse(cfg.ultimoRespaldo))/864e5):null;
   $('#banBak').hidden=!(loaded&&P.length&&!S&&(lb===null||lb>=14));
   $('#banBakTxt').textContent=lb===null?'Tus datos solo viven en este dispositivo. Inicia sesión para guardarlos en tu cuenta.':`Tu último respaldo fue hace ${lb} días. Haz uno nuevo o inicia sesión.`;
@@ -284,15 +297,30 @@ async function removePoliza(id){
   await DB.del('polizas',id);P=P.filter(x=>x.id!==id);render();
 }
 let cfAction=null,cfOtra=null;
-function confirmBox(title,txt,yes,fn,otra){cfOtra=otra?otra[1]:null;$('#cfAlt').hidden=!otra;$('#cfNo').textContent=otra?'Seguir editando':'Cancelar';if(otra)$('#cfAlt').textContent=otra[0];$('#cfTitle').textContent=title;$('#cfTxt').textContent=txt;$('#cfYes').textContent=yes;cfAction=fn;open('#ovConf')}
+function confirmBox(title,txt,yes,fn,otra){cfOtra=otra?otra[1]:null;$('#cfAlt').hidden=!otra;$('#cfNo').textContent=otra?'Seguir editando':'Cancelar';if(otra)$('#cfAlt').textContent=otra[0];if(otra&&otra[2])$('#cfNo').textContent=otra[2];$('#cfTitle').textContent=title;$('#cfTxt').textContent=txt;$('#cfYes').textContent=yes;cfAction=fn;open('#ovConf')}
 $('#cfYes').addEventListener('click',async()=>{const f=cfAction;cfAction=null;close('#ovConf');if(f)await f()});
 $('#cfAlt').addEventListener('click',()=>{const f=cfOtra;cfOtra=null;close('#ovConf');if(f)f()});
+/* guarda en "Años anteriores" lo que se pagó del periodo que termina */
+function cierraPeriodo(p){const y=pay(p),c=com(p);return[...(p.historial||[]),{periodo:p.renovacion,valor:y.valor,estado:y.label,pagado:y.pagado,pagos:y.pagos,comision:c.monto,comEstado:c.label,comisiones:c.deps}]}
+async function inactivar(ids){
+  const antes=ids.map(id=>[id,byId(id)?.estatus]).filter(x=>x[1]);let n=0;
+  for(const [id] of antes)if(await save({...byId(id),estatus:'Inactiva'}))n++;
+  if(n)toast(n===1?'Pasó a la cartera inactiva':`${n} pólizas pasaron a la cartera inactiva`,async()=>{for(const [id,e] of antes)if(byId(id))await save({...byId(id),estatus:e})});
+}
+function activar(id){
+  const p=byId(id);if(!p)return;const d=parse(p.renovacion),solo=async()=>{if(await save({...byId(id),estatus:'Vigente'}))toast('Regresó a la cartera activa')};
+  if(d&&d>=today()){solo();return}
+  const a=today(),b=today();b.setFullYear(b.getFullYear()+1);
+  confirmBox('¿Volvió a contratar?',`Empieza un periodo nuevo del ${fShort(a)} al ${fShort(b)} y lo de antes queda en "Años anteriores". Después revisas el número de póliza, las fechas y el precio.`,'Sí, volvió a contratar',async()=>{
+    const q=byId(id),n={...q,estatus:'Espera de pago',contactado:'',vigDesde:iso(a),renovacion:iso(b),pagos:[],comisiones:[],historial:d?cierraPeriodo(q):q.historial||[],comDesde:esPlazos(q)?iso(a):''};
+    if(await save(n)){close('#ovFicha');openEdit(id);toast('Ya está en la cartera activa. Revisa los datos')}
+  },['Solo regresarla a activa',solo,'Cancelar']);
+}
 function renew(id){
   const p=byId(id);if(!p)return;const d=parse(p.renovacion);if(!d){toast('Primero pon la fecha de renovación');return}
   d.setFullYear(d.getFullYear()+1);
   confirmBox('¿Ya renovó?',`La próxima renovación quedará el ${fLong(d)}. Los pagos y la comisión de este año pasan a "Años anteriores" y se empiezan a registrar los del nuevo periodo.`,'Sí, ya renovó',async()=>{
-    const y=pay(p),c=com(p);
-    const hist=[...(p.historial||[]),{periodo:p.renovacion,valor:y.valor,estado:y.label,pagado:y.pagado,pagos:y.pagos,comision:c.monto,comEstado:c.label,comisiones:c.deps}];
+    const hist=cierraPeriodo(p);
     const n={...p,renovacion:iso(d),contactado:'',estatus:'Espera de pago',pagos:[],comisiones:[],historial:hist,...(p.vigDesde?{vigDesde:p.renovacion}:{}),...(esPlazos(p)?{comDesde:p.renovacion}:{})};
     if(await save(n))toast('Renovada: próxima fecha '+fShort(d));
   });
@@ -303,10 +331,11 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('.r [data-a]');if(!b)return;
   const id=b.closest('.r').dataset.id;
   const a=b.dataset.a;
-  if(a==='msg')openMsg(id);else if(a==='pay')openPay(id,'pago');else if(a==='com')openPay(id,'com');else if(a==='cobre')cobrar(id,b.closest('.r').dataset.c);else openFicha(id);
+  if(a==='msg')openMsg(id);else if(a==='baja')inactivar([id]);else if(a==='pay')openPay(id,'pago');else if(a==='com')openPay(id,'com');else if(a==='cobre')cobrar(id,b.closest('.r').dataset.c);else openFicha(id);
 });
 document.querySelectorAll('details.sec').forEach(d=>d.addEventListener('toggle',()=>{d.open?closedSec.delete(d.dataset.k):closedSec.add(d.dataset.k)}));
 document.querySelectorAll('#fils select').forEach(el=>el.addEventListener('change',()=>{FIL[el.dataset.fil]=el.value;render()}));
+document.addEventListener('click',e=>{const b=e.target.closest('[data-car]');if(b){CAR=b.dataset.car;render()}});
 $('#filClr').addEventListener('click',()=>{for(const k in FIL)FIL[k]='';$('#q').value='';render()});
 $('#pagAse').addEventListener('change',e=>{pagAse=e.target.value;render()});
 $('#pedir').addEventListener('click',e=>{const b=e.target.closest('[data-pedir]');if(b)pedirComision(b.dataset.pedir)});
@@ -320,6 +349,67 @@ async function cobrar(id,key){
 async function quitarCuota(id,key,campo){const p=byId(id);if(!p)return;const c=cuotas(p).find(x=>x.key===key),q=c&&c[campo==='pagos'?'pago':'com'];if(q)await save({...p,[campo]:p[campo].filter(x=>x!==q)})}
 $('#q').addEventListener('input',render);
 
+/* ===== Pólizas repetidas ===== */
+const polN=v=>norm(v).replace(/[^a-z0-9]/g,'');
+const cabe=(a,b)=>{a=polN(a);b=polN(b);return !a||!b||a.includes(b)||b.includes(a)};
+/* la misma póliza capturada dos veces. Mismo número con otro auto u otra persona NO es repetida (flotillas, grupos) */
+function misma(a,b){
+  if(clave(a.nombre)!==clave(b.nombre)||!cabe(a.serie,b.serie)||!cabe(a.placas,b.placas))return false;
+  const x=polN(a.poliza),y=polN(b.poliza);
+  if(x&&y)return x===y&&cabe(a.datos,b.datos);
+  return !x&&!y&&norm(a.tipo)===norm(b.tipo)&&polN(a.datos)===polN(b.datos)&&(a.renovacion||'')===(b.renovacion||'');
+}
+/* ¿n es la renovación de p? mismo número, serie o placas con vigencia nueva; o el mismo seguro del mismo cliente que empieza cuando acaba el otro */
+const DIA=864e5;
+function esRen(n,p){
+  const a=parse(n.renovacion),b=parse(p.renovacion);if(!a||!b||(a-b)/DIA<200)return false;
+  const ig=k=>polN(n[k])&&polN(n[k])===polN(p[k]),no=k=>polN(n[k])&&polN(p[k])&&polN(n[k])!==polN(p[k]),cli=clave(n.nombre)===clave(p.nombre);
+  if(ig('serie'))return true;if(no('serie'))return false;
+  if(ig('poliza')&&cabe(n.datos,p.datos)&&(cli||!n.nombre))return true;
+  if(!cli)return false;if(ig('placas'))return true;if(no('placas'))return false;
+  if(norm(ramo(n))!==norm(ramo(p))||!cabe(n.datos,p.datos))return false;
+  if(claseDe(n.tipo)==='auto'&&!(polN(n.datos)&&polN(p.datos)))return false;
+  const ini=parse(n.vigDesde)||new Date(a.getFullYear()-1,a.getMonth(),a.getDate());
+  return Math.abs(ini-b)/DIA<=90;
+}
+const anteriorDe=(n,id)=>P.filter(p=>p.id!==id&&esRen(n,p)).sort((a,b)=>a.renovacion<b.renovacion?1:-1)[0]||null;
+function repetidas(){
+  const g=new Map(),out=[];for(const p of P){if(p.noRep)continue;const k=clave(p.nombre);if(!g.has(k))g.set(k,[]);g.get(k).push(p)}
+  for(const l of g.values())for(let i=0;i<l.length;i++)for(let j=i+1;j<l.length;j++)if(misma(l[i],l[j])||esRen(l[i],l[j])||esRen(l[j],l[i]))out.push([l[i],l[j]]);
+  return out;
+}
+const llenos=p=>Object.values(p).filter(v=>v&&v!==0&&(!Array.isArray(v)||v.length)).length+(p.pagos||[]).length+(p.comisiones||[]).length+(p.archivos||[]).length*2;
+function juntar(a,b){
+  a=byId(a);b=byId(b);if(!a||!b)return;
+  if(esRen(b,a))[a,b]=[b,a];
+  if(esRen(a,b)){
+    confirmBox('¿Juntar con su renovación?',`Queda la que vence el ${fShort(parse(a.renovacion))}. La anterior, con sus pagos y comisión, pasa a "Años anteriores".`,'Sí, juntar',async()=>{
+      const n=byId(a.id),v=byId(b.id);if(!n||!v)return;const u=unir(n,{...v,pagos:[],comisiones:[],historial:[]});
+      if(!(await save({...u,id:n.id,estatus:n.estatus,historial:[...cierraPeriodo(v),...(n.historial||[])]})))return;
+      await DB.del('polizas',v.id);P=P.filter(x=>x.id!==v.id);render();toast('Listo, quedó renovada');
+    });return;
+  }
+if(llenos(b)>llenos(a))[a,b]=[b,a];
+  confirmBox('¿Juntar en una sola?',`Quedará una póliza ${a.poliza||'sin número'} de ${a.nombre} con los pagos, comisiones y archivos de las dos.`,'Sí, juntar',async()=>{
+    if(!(await save({...unir(byId(a.id),byId(b.id)),id:a.id})))return;
+    await DB.del('polizas',b.id);P=P.filter(x=>x.id!==b.id);render();toast('Listo, quedó una sola');
+  });
+}
+$('#lRep').addEventListener('click',async e=>{
+  const b=e.target.closest('[data-j]');if(b){const[x,y]=b.dataset.j.split('|');juntar(x,y);return}
+  const n=e.target.closest('[data-nr]');if(n){const p=byId(n.dataset.nr);if(p&&await save({...p,noRep:true}))toast('Se quedan las dos')}
+});
+/* al capturar: otra póliza con el mismo número, o idéntica sin número */
+function buscaRep(n,id){
+  const x=polN(n.poliza);
+  return P.find(p=>p.id!==id&&(x?polN(p.poliza)===x:misma(p,n)))||null;
+}
+function avisaRep(){
+  const el=F.elements,n={nombre:el.nombre.value,poliza:el.poliza.value,tipo:el.tipo.value,datos:el.datos.value,serie:el.serie.value,placas:el.placas.value,renovacion:el.renovacion.value},q=polN(n.poliza)?buscaRep(n,editId):null;
+  $('#repMsg').hidden=!q;if(q)$('#repMsg').innerHTML=`<b>Este número ya está registrado</b> con ${esc(q.nombre)}${q.datos||q.tipo?' ('+esc(q.datos||q.tipo)+')':''}. <button type="button" class="ghost" data-vrep="${esc(q.id)}">Ver la que ya está</button>`;
+}
+$('#repMsg').addEventListener('click',e=>{const b=e.target.closest('[data-vrep]');if(!b)return;const id=b.dataset.vrep,va=()=>{descartar();openFicha(id)};sucio()?confirmBox('¿Ver la que ya está?','Lo que escribiste aquí no se va a guardar.','Sí, verla',va):va()});
+
 /* todas las pólizas de una persona */
 let perK=null;
 const dePersona=k=>P.filter(p=>clave(p.nombre)===k);
@@ -328,24 +418,26 @@ function resumenPer(ps){
   return [...c].map(([t,n])=>t==='Sin periodicidad'?(ps.length===n?'sin periodicidad':`${n} sin periodicidad`):`${n} ${t.toLowerCase()}${n>1?(t==='Anual'||/al$/.test(t)?'es':'s'):''}`).join(', ');
 }
 function fillPer(){
-  const ps=dePersona(perK).sort((a,b)=>(a.estatus==='Cancelada')-(b.estatus==='Cancelada')||((a.renovacion||'9')<(b.renovacion||'9')?-1:1));
+  const ps=dePersona(perK).sort((a,b)=>(!viva(a))-(!viva(b))||((a.renovacion||'9')<(b.renovacion||'9')?-1:1));
   if(!ps.length){close('#ovPer');return}
-  const tel=ps.find(p=>p.telefono)?.telefono||'',viv=ps.filter(p=>p.estatus!=='Cancelada'),t=telLink(tel);
+  const tel=ps.find(p=>p.telefono)?.telefono||'',viv=ps.filter(p=>viva(p)),ina=ps.length-viv.length,t=telLink(tel);
   $('#peName').textContent=ps[0].nombre;
   $('#peSub').textContent=[...new Set([tel,...ps.map(p=>p.empresa)].filter(Boolean))].join(' · ');
   $('#peTel').hidden=$('#peWa').hidden=!t;if(t){$('#peTel').href=t;$('#peWa').href=waLink(tel,'')}
   $('#peOtra').dataset.otra=ps[0].id;
   const anual=viv.reduce((s,p)=>s+valorOf(p),0),debe=viv.reduce((s,p)=>{const y=pay(p);return s+(y.st==='unk'?0:y.saldo)},0);
-  $('#peRes').innerHTML=`<b>${ps.length} póliza${ps.length===1?'':'s'}</b> · ${esc(resumenPer(ps))}<br>${anual?`Paga ${money2(r2(anual))} al año`:'Sin montos capturados'}${debe>0?` · <span class="miss">Debe ${money2(r2(debe))}</span>`:''}`;
-  $('#peList').innerHTML=ps.map(p=>{
+  $('#peRes').innerHTML=`<b>${ps.length} póliza${ps.length===1?'':'s'}</b> · ${esc(resumenPer(ps))}${ina?` · ${ina} inactiva${ina===1?'':'s'}`:''}<br>${!viv.length?'Está en la cartera inactiva':anual?`Paga ${money2(r2(anual))} al año`:'Sin montos capturados'}${debe>0?` · <span class="miss">Debe ${money2(r2(debe))}</span>`:''}`;
+  $('#peBaja').hidden=!viv.length;$('#peBaja').textContent=viv.length>1?'Pasar todas a cartera inactiva':'Pasar a cartera inactiva';
+  $('#peList').innerHTML=ps.map((p,j)=>{const tit=ina&&viv.length&&(j===0||j===viv.length)?`<b class="sep">${j?'Inactivas':'Activas'}</b>`:'';
     const i=info(p),c=com(p),n=nPagos(p),sig=esPlazos(p)?cuotas(p).find(x=>x.cuenta&&!x.pagado):null,v=valorOf(p);
     const paga=n>1?`${perTxt(p)}${cuotaMonto(p)?' · '+money2(r2(cuotaMonto(p)))+(formaDe(p)==='Mensual'?' cada mes':' cada pago'):''}`:`${perTxt(p)}${v?' · '+money2(v):''}`;
-    return `<div class="r pol1" data-id="${esc(p.id)}"><button class="main" data-a="ficha"><span class="l1">${esc([p.tipo,p.datos].filter(Boolean).join(' · ')||'Póliza')}</span><span class="l2">${esc(p.seguro||'Sin aseguradora')} · ${p.poliza?esc(p.poliza):'<span class="miss">Sin no. de póliza</span>'}</span><span class="paga">${esc(paga)}</span>${sig?`<span class="l2">${sig.toca?'Debe el pago del':'Siguiente pago:'} ${esc(fShort(sig.d))}</span>`:''}<span class="l2">${i.d?'Vence el '+esc(fShort(i.d)):'Sin fecha de vencimiento'}${c.monto||c.deps.length?' · Comisión: '+esc(c.label.toLowerCase()):''}</span></button><div class="side">${i.cls==='ok'&&p.estatus!=='Cancelada'||i.cls==='sin'?'':`<span class="st ${i.cls}">${esc(i.txt)}</span>`}${p.estatus==='Cancelada'?'':payChip(p)}</div></div>`}).join('');
+    return tit+`<div class="r pol1${viva(p)?'':' baja'}" data-id="${esc(p.id)}"><button class="main" data-a="ficha"><span class="l1">${esc([p.tipo,p.datos].filter(Boolean).join(' · ')||'Póliza')}</span><span class="l2">${esc(p.seguro||'Sin aseguradora')} · ${p.poliza?esc(p.poliza):'<span class="miss">Sin no. de póliza</span>'}</span><span class="paga">${esc(paga)}</span>${sig?`<span class="l2">${sig.toca?'Debe el pago del':'Siguiente pago:'} ${esc(fShort(sig.d))}</span>`:''}<span class="l2">${i.d?'Vence el '+esc(fShort(i.d)):'Sin fecha de vencimiento'}${viva(p)?' · Cliente: '+esc(pay(p).label.toLowerCase()):''}</span></button><div class="side">${i.cls==='ok'&&viva(p)||i.cls==='sin'?'':`<span class="st ${i.cls}">${esc(i.txt)}</span>`}${!viva(p)?'':comChip(p)}</div></div>`}).join('');
   const aj=P.filter(p=>clave(p.nombre)!==perK&&(p.personas||[]).some(x=>clave(x.nombre)===perK));
   $('#peAj').innerHTML=aj.length?`<b>También está asegurado en</b><div class="rows">${aj.map(p=>row(p,true,false)).join('')}</div>`:'';
 }
 function openPer(k){perK=k;fillPer();open('#ovPer');$('#ovPer .sheet').scrollTop=0}
 $('#clList').addEventListener('click',e=>{const b=e.target.closest('[data-per]');if(b)openPer(b.dataset.per)});
+$('#peBaja').addEventListener('click',()=>inactivar(dePersona(perK).filter(viva).map(p=>p.id)));
 $('#peOtra').addEventListener('click',e=>otraPara(e.currentTarget.dataset.otra));
 $('#fiPer').addEventListener('click',()=>{const p=byId(fichaId);close('#ovFicha');if(p)openPer(clave(p.nombre))});
 
@@ -358,16 +450,17 @@ function fillFicha(){
   $('#fiSub').textContent=[p.empresa,p.telefono].filter(Boolean).join(' · ');
   $('#fiPol').innerHTML=p.poliza?esc(p.poliza):'<span class="miss" style="font-size:20px">Sin número de póliza</span>';
   $('#fiState').className='fstate '+i.cls;
-  $('#fiState').textContent=!i.d?'Sin fecha de renovación':i.cls==='ok'&&p.estatus!=='Cancelada'?`Renovación ${fShort(i.d)}`:`${i.txt} · renovación ${fShort(i.d)}`;
+  $('#fiState').textContent=!i.d?'Sin fecha de renovación':i.cls==='ok'&&viva(p)?`Renovación ${fShort(i.d)}`:`${i.txt} · ${viva(p)?'renovación':i.dias<0?'venció el':'vence el'} ${fShort(i.d)}`;
   const t=telLink(p.telefono);$('#fiTel').hidden=!t;if(t){$('#fiTel').href=t;$('#fiTel').textContent='Llamar '+p.telefono}
   $('#fiCopy').hidden=!p.poliza;
+  const vv=viva(p);$('#fiRenew').hidden=$('#fiCal').hidden=!vv;$('#fiBaja').hidden=!vv;$('#fiAlta').hidden=vv;$('#fiMsg').textContent=vv?'Enviar recordatorio':'Invitarlo a volver';
   const nP=dePersona(clave(p.nombre)).length;$('#fiPer').hidden=nP<2;$('#fiPer').textContent=`Ver sus ${nP} pólizas`;
   const cl=claseDe(p.tipo);
   const kv=[['Seguro',p.tipo],['Vigencia',i.d?`${fShort(parse(p.vigDesde)||new Date(i.d.getFullYear()-1,i.d.getMonth(),i.d.getDate()))} al ${fShort(i.d)}`:''],['Valor',valorOf(p)?money2(valorOf(p)):''],[cl==='auto'?'Auto':'Descripción',p.datos],...(DET[cl]||[]).map(([k,l])=>[l,k==='suma'&&num(p[k])?money2(num(p[k])):p[k]]),...(cl==='persona'?(p.personas||[]).map((x,k)=>[k?'':'Asegurados',x.nombre+(persTxt(x)?` (${persTxt(x)})`:'')]):[]),['Aseguradora',p.seguro],['Estatus',p.estatus],['Asesor',p.asesor],['Periodicidad',p.formaPago==='Contado'?'Anual (un solo pago)':perTxt(p)],['Contactado',p.contactado?fShort(parse(p.contactado)):''],['Comentarios',p.comentarios]].filter(x=>x[1]);
   $('#fiKv').innerHTML=kv.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
   const fs=p.archivos||[];
   $('#fiFiles').innerHTML=fs.length?fs.map(f=>`<li style="display:flex;gap:6px"><button class="ghost" style="flex:1;text-align:left;overflow-wrap:anywhere" data-fview="${esc(f.id)}">${esc(f.name)}</button><button class="ghost" data-fshare="${esc(f.id)}">Enviar</button></li>`).join(''):'<li class="note">Sin archivos. Súbelos desde "Editar datos".</li>';
-  $('#fiCal').hidden=!i.d;if(i.d)$('#fiCal').href=calLink(p);
+  $('#fiCal').hidden=!i.d||!viva(p);if(i.d)$('#fiCal').href=calLink(p);
   /* pago */
   const y=pay(p);
   $('#fiPayChip').className='pc '+y.st;$('#fiPayChip').textContent=y.label;
@@ -385,6 +478,7 @@ function fillFicha(){
   /* comisión */
   const c=com(p);
   $('#fiComChip').className='pc '+(c.dep?'paid':c.recibido>0?'part':'none');$('#fiComChip').textContent=c.label;
+  $('#fiAddCom').textContent=c.dep?'Registrar otra comisión':'Ya me pagaron la comisión';$('#fiAddCom').className=c.dep?'ghost':'pri';
   $('#fiComSum').textContent=c.plazos?`${c.monto?money2(c.monto)+' cada pago':'Sin monto de comisión capturado'}. Cobrado este periodo: ${money2(c.recibido)}.${c.pend.length?' Falta: '+c.pend.map(x=>mesTxt(x.key)).join(', ')+'.':''}`
     :(c.monto?`Comisión ${money2(c.monto)}${c.pct?' ('+c.pct+'%)':''}`:'Sin monto de comisión capturado')+(c.neto?` · neta ${money2(c.neto)}`:'')+(c.legacy?'. Según tu Excel ya se cobró, sin fecha registrada.':'');
   $('#fiComs').innerHTML=c.deps.map((x,k)=>`<li><span><b>${num(x.monto)?money2(num(x.monto)):'Cobrada, sin monto'}</b><br><span class="note" style="margin:0">Depositada el ${esc(fShort(parse(x.fecha)))}${x.nota?' · '+esc(x.nota):''}</span></span><button data-delcom="${k}" aria-label="Borrar depósito">✕</button></li>`).join('');
@@ -463,10 +557,11 @@ function openFicha(id){fichaId=id;fillFicha();open('#ovFicha')}
 $('#fiMsg').addEventListener('click',()=>openMsg(fichaId));
 $('#fiEdit').addEventListener('click',()=>{close('#ovFicha');openEdit(fichaId)});
 $('#fiRenew').addEventListener('click',()=>renew(fichaId));
+$('#fiBaja').addEventListener('click',()=>inactivar([fichaId]));$('#fiAlta').addEventListener('click',()=>activar(fichaId));
 $('#fiCopy').addEventListener('click',async()=>{const p=byId(fichaId);try{await navigator.clipboard.writeText(p.poliza);toast('Número de póliza copiado')}catch{toast('No se pudo copiar')}});
 
 /* mensaje */
-const TPL=[['ren','Renovación'],['pago','Pago pendiente'],['gracias','Gracias por tu pago'],['bien','Bienvenida']];
+const TPL=[['ren','Renovación'],['pago','Pago pendiente'],['gracias','Gracias por tu pago'],['bien','Bienvenida'],['vuelve','Invitar a volver']];
 let tpl='ren',msgQueue=[],urgIds=[];
 function mensaje(p,t){
   t=t||tpl;
@@ -478,6 +573,7 @@ function mensaje(p,t){
   const y=pay(p);
   if(t==='pago'&&y.plazos)return `${head}\n\nTe escribo para recordarte el pago ${formaDe(p).toLowerCase()} de tu póliza ${que}${aseg}${num}${cuotaMonto(p)?` por ${money2(Math.round((y.saldo||cuotaMonto(p))*100)/100)}`:''}. Es importante cubrirlo para que la póliza siga vigente.\n\n¿Me avisas cuando realices el pago para registrarlo? Gracias.`;
   if(t==='pago')return `${head}\n\nTe escribo para recordarte el pago de tu póliza ${que}${aseg}${num}${y.valor?` por ${money2(y.valor)}`:''}.${y.pagado>0&&y.saldo>0?` Ya tengo registrado tu pago de ${money2(y.pagado)}; quedan pendientes ${money2(y.saldo)}.`:''} Es importante cubrirlo para que la póliza siga vigente.\n\n¿Me avisas cuando realices el pago para registrarlo? Gracias.`;
+  if(t==='vuelve')return `${head}\n\nHace tiempo llevé tu póliza ${que}${aseg}${i.d&&i.dias<0?`, que venció el ${fecha}`:''}. Me daría mucho gusto volver a ayudarte: puedo revisar las opciones y precios de este año para que estés protegido(a).\n\n¿Te gustaría que te mande una cotización sin compromiso?`;
   if(t==='gracias')return `${head}\n\nMuchas gracias, ya quedó registrado tu pago de la póliza ${que}${aseg}${num}${i.d?` con vigencia hasta el ${fecha}`:''}. Cualquier cosa que necesites, aquí estoy.`;
   if(t==='bien')return `${head}\n\nBienvenido(a), ya quedó lista tu póliza ${que}${aseg}${num}${i.d?` con vigencia hasta el ${fecha}`:''}. Guarda este número por si necesitas reportar un siniestro o cualquier aclaración. Yo te aviso antes de la renovación.`;
   if(i.cls==='ven')return `${head}\n\nTe escribo porque tu póliza ${que}${aseg}${num} venció el ${fecha}. Me gustaría ayudarte a renovarla lo antes posible para que no te quedes sin cobertura.\n\n¿Te parece si lo revisamos hoy? Quedo al pendiente.`;
@@ -486,7 +582,7 @@ function mensaje(p,t){
 function waLink(tel,txt){let n=String(tel||'').replace(/\D/g,'');if(n.length===10)n='52'+n;return n?`https://wa.me/${n}?text=${encodeURIComponent(txt)}`:`https://wa.me/?text=${encodeURIComponent(txt)}`}
 function openMsg(id,t){
   const p=byId(id);if(!p)return;msgId=id;
-  const y=pay(p);tpl=t||(info(p).cls==='urg'||info(p).cls==='ven'?'ren':['none','part'].includes(y.st)?'pago':'ren');
+  const y=pay(p);tpl=t||(!viva(p)?'vuelve':info(p).cls==='urg'||info(p).cls==='ven'?'ren':['none','part'].includes(y.st)?'pago':'ren');
   $('#tplChips').hidden=$('#msgDone').hidden=false;
   $('#tplChips').innerHTML=TPL.map(([k,l])=>`<button data-tpl="${k}" aria-pressed="${tpl===k}">${l}</button>`).join('');
   $('#msgTxt').value=mensaje(p);upMsg();
@@ -541,26 +637,29 @@ function openEdit(id){
   F.querySelectorAll('.auto').forEach(x=>x.classList.remove('auto'));$('#autoMsg').textContent='';autoPend=null;
   editFiles=[...(p.archivos||[])];drawFiles();
   $('#edTitle').textContent=id?'Editar póliza':'Nueva póliza';
-  $('#edExtra').hidden=!id;nuevos=[];
+  $('#edExtra').hidden=!id;nuevos=[];renueva=false;$('#repMsg').hidden=true;verCom();
+  $('#masDatos').open=!!(p.empresa||p.comentarios||num(p.comNeto)||(p.estatus&&p.estatus!=='Vigente'));
   open('#ovEdit');$('#ovEdit .sheet').scrollTop=0;ponFoto();
 }
+/* "¿ya te pagaron la comisión?" solo cuando es un solo pago y no se ha registrado */
+function verCom(){const p=editId?byId(editId):null;$('#comPagL').hidden=nF()>1||!!(p&&com(p).dep&&!renueva)}
 /* lo que se está capturando se guarda como borrador: si Android cierra la app o se sale por error, no se pierde */
-let foto='',nuevos=[],borT=0,guardando=false;
+let renueva=false,foto='',nuevos=[],borT=0,guardando=false;
 const captura=()=>({v:Object.fromEntries([...F.elements].filter(x=>x.name).map(x=>[x.name,x.value])),per:leePers(),arch:editFiles.map(f=>({id:f.id,name:f.name}))});
 const ponFoto=()=>{foto=JSON.stringify(captura())};
 const sucio=()=>$('#ovEdit').classList.contains('on')&&JSON.stringify(captura())!==foto;
-function borrador(){clearTimeout(borT);borT=setTimeout(()=>{if(sucio())DB.put('config',{id:editId,nuevos,...captura()},'borrador').catch(()=>{})},300)}
+function borrador(){clearTimeout(borT);borT=setTimeout(()=>{if(sucio())DB.put('config',{id:editId,nuevos,renueva,...captura()},'borrador').catch(()=>{})},300)}
 const quitaBorrador=()=>{clearTimeout(borT);return DB.del('config','borrador').catch(()=>{})};
 function descartar(){for(const f of nuevos)DB.del('archivos',f).catch(()=>{});nuevos=[];quitaBorrador();close('#ovEdit')}
-function preguntaGuardar(luego){confirmBox('¿Guardar los cambios?','Tienes datos sin guardar en esta póliza.','Guardar',guardaPoliza,['Salir sin guardar',luego])}
+function preguntaGuardar(luego){confirmBox('¿Guardar los cambios?','Tienes datos sin guardar en esta póliza.','Guardar',()=>guardaPoliza(),['Salir sin guardar',luego])}
 async function recuperaBorrador(){
   const b=await DB.get('config','borrador').catch(()=>null);if(!b||!b.v)return;
   if(b.id&&!byId(b.id)){quitaBorrador();return}
   openEdit(b.id||null);for(const k in b.v)if(F.elements[k])F.elements[k].value=b.v[k];
-  editFiles=b.arch||[];nuevos=b.nuevos||[];drawFiles();dibPers(b.per||[]);verPlazos();verClase();
+  editFiles=b.arch||[];nuevos=b.nuevos||[];renueva=!!b.renueva;drawFiles();dibPers(b.per||[]);verPlazos();verClase();verCom();avisaRep();
   $('#autoMsg').innerHTML='<b>Recuperé lo que estabas capturando.</b> Toca Guardar para que quede.';
 }
-F.addEventListener('input',borrador);F.addEventListener('change',borrador);
+F.addEventListener('input',borrador);F.addEventListener('input',e=>{if(e.target.name==='poliza')avisaRep()});F.addEventListener('change',borrador);
 F.elements.nombre.addEventListener('change',()=>{if(editId)return;const m=P.find(p=>clave(p.nombre)===clave(F.elements.nombre.value)&&p.telefono)||P.find(p=>clave(p.nombre)===clave(F.elements.nombre.value));if(m){['telefono','empresa'].forEach(k=>{if(!F.elements[k].value)F.elements[k].value=m[k]||''})}});
 /* total del año <-> lo de cada pago: el último que escribes manda */
 const E=F.elements,nF=()=>FORMAS[E.formaPago.value]||1;
@@ -574,7 +673,7 @@ function verPlazos(){
   const u=E.formaPago.value==='Mensual'?'mes':'pago';$('#cuMontoT').textContent=`Pago de cada ${u} ($)`;$('#cuComT').textContent=`Comisión de cada ${u} ($)`;
   if(!E.comDesde.value){const v=parse(E.vigDesde.value),mes=iso(today()).slice(0,8)+'01';E.comDesde.value=v&&(today()-v)/864e5<=60&&E.vigDesde.value<mes?E.vigDesde.value:mes}
 }
-E.formaPago.addEventListener('change',()=>{verPlazos();aCuotas()});
+E.formaPago.addEventListener('change',()=>{verPlazos();aCuotas();verCom()});
 $('#fileList').addEventListener('click',e=>{const b=e.target.closest('button[data-k]');if(b){editFiles.splice(+b.dataset.k,1);drawFiles();borrador()}});
 $('#fileIn').addEventListener('change',async e=>{
   for(const f of e.target.files){
@@ -586,11 +685,20 @@ $('#fileIn').addEventListener('change',async e=>{
 async function guardaArchivo(f){const id='f'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);await DB.put('archivos',{id,name:f.name,type:f.type||'application/octet-stream',blob:f});editFiles.push({id,name:f.name});nuevos.push(id);drawFiles();borrador()}
 /* avisa qué falta y lleva al dato (en la app de Android el aviso del navegador no siempre se ve) */
 function falta(el,t){toast(t);el.scrollIntoView({block:'center'});el.focus()}
-async function guardaPoliza(){
+async function guardaPoliza(seguro){
   if(guardando)return;
   const el=F.elements;
   if(!el.nombre.value.trim()){falta(el.nombre,'Escribe el nombre del cliente');return}
   const mala=[...F.querySelectorAll('input[type=date]')].find(x=>x.validity.badInput);if(mala){falta(mala,'Esta fecha está incompleta');return}
+  const ya=editId&&byId(editId),dt=Object.fromEntries(['nombre','poliza','tipo','datos','serie','placas','renovacion','vigDesde'].map(k=>[k,el[k].value.trim()]));
+  if(seguro!==true&&!renueva){
+    if(ya&&parse(ya.renovacion)&&parse(dt.renovacion)&&(parse(dt.renovacion)-parse(ya.renovacion))/DIA>=200){
+      confirmBox('¿Ya renovó?',`Cambiaste el vencimiento del ${fShort(parse(ya.renovacion))} al ${fShort(parse(dt.renovacion))}. Si renovó, los pagos y la comisión de antes pasan a "Años anteriores" y se empieza de nuevo.`,'Sí, ya renovó',()=>{renueva=true;guardaPoliza(true)},['Solo corregí la fecha',()=>guardaPoliza(true)]);return}
+    const ant=!ya&&anteriorDe(dt,null);
+    if(ant){confirmBox('¿Es la renovación?',`${ant.nombre} ya tiene ${ant.poliza?`la póliza ${ant.poliza}`:'esta póliza'}${ant.datos?' ('+ant.datos+')':''}, con vencimiento el ${fShort(parse(ant.renovacion))}. Si es su renovación, se actualiza y deja de salir vencida.`,'Sí, es su renovación',()=>{aRenovar(ant);guardaPoliza(true)},['No, es otra póliza',()=>guardaPoliza(true)]);return}
+  }
+  const q=seguro===true||renueva||(ya&&polN(ya.poliza)===polN(el.poliza.value))?null:buscaRep(dt,editId);
+  if(q){const ver=()=>{descartar();openFicha(q.id)};confirmBox('Esta póliza ya está registrada',`${q.poliza?`El número ${q.poliza}`:'Una igual, sin número,'} ya está con ${q.nombre}${q.datos?' ('+q.datos+')':''}. Si es la misma, no la guardes otra vez.`,'Ver la que ya está',ver,['Guardar de todos modos',()=>guardaPoliza(true)]);return}
   guardando=true;$('#edSave').disabled=true;
   try{
     if(!el.renovacion.value&&el.vigDesde.value){const d=parse(el.vigDesde.value);d.setFullYear(d.getFullYear()+1);el.renovacion.value=iso(d)}
@@ -602,6 +710,12 @@ async function guardaPoliza(){
     n.personas=leePers().filter(x=>x.nombre);
     if(!(FORMAS[n.formaPago]>1)){n.cuotaMonto=n.cuotaCom=0;n.comDesde=''}
     if(!id){n.pagos=[];n.comisiones=[]}
+    if(renueva&&id){
+      n.historial=cierraPeriodo(base);n.pagos=[];n.comisiones=[];n.contactado='';n.noRep=false;
+      n.estatus='Espera de pago';if(FORMAS[n.formaPago]>1)n.comDesde=n.vigDesde&&n.vigDesde>=base.renovacion?n.vigDesde:base.renovacion||n.vigDesde;
+      if(n.vigDesde&&n.vigDesde===base.vigDesde)n.vigDesde=base.renovacion;
+    }
+    if(!$('#comPagL').hidden&&el.comPag.value==='si')n.comisiones=[...(n.comisiones||[]),{fecha:iso(today()),monto:Math.max(0,r2(comOf(n).monto-(base.nombre&&!renueva?com(base).recibido:0))),nota:''}];
     const before=(base.archivos||[]).map(f=>f.id);
     if(!(await save(n)))return;
     for(const fid of new Set([...before,...nuevos]))if(!editFiles.some(f=>f.id===fid))DB.del('archivos',fid).catch(()=>{});
@@ -609,14 +723,14 @@ async function guardaPoliza(){
     // el teléfono es de la persona: se pone igual en sus otras pólizas
     const viejo=clave(base.nombre||n.nombre),otras=P.filter(x=>x.id!==n.id&&clave(x.nombre)===viejo);
     const telA=JSON.parse(foto).v.telefono.trim();if(n.telefono&&n.telefono!==base.telefono)for(const x of otras)if(!x.telefono||x.telefono===telA)await save({...x,telefono:n.telefono});
-    toast(!n.renovacion?'Guardada sin fecha de vencimiento: no podré avisarte':id?'Cambios guardados':'Póliza agregada');openFicha(n.id);
+    toast(!n.renovacion?'Guardada sin fecha de vencimiento: no podré avisarte':renueva&&id?'Renovada: vence el '+fShort(parse(n.renovacion)):id?'Cambios guardados':'Póliza agregada');renueva=false;openFicha(n.id);
     if(id&&base.nombre&&n.nombre!==base.nombre&&otras.length){
       if(perK===viejo)close('#ovPer');
       confirmBox('¿Cambiar el nombre en todas?',`${base.nombre} tiene ${otras.length} póliza${otras.length===1?'':'s'} más. ¿También les pongo "${n.nombre}"?`,'Sí, en todas',async()=>{for(const x of otras){const y=byId(x.id);if(y)await save({...y,nombre:n.nombre})}toast('Nombre cambiado en todas')});
     }
   }finally{guardando=false;$('#edSave').disabled=false}
 }
-$('#edSave').addEventListener('click',guardaPoliza);
+$('#edSave').addEventListener('click',()=>guardaPoliza());
 $('#edDel').addEventListener('click',()=>{const p=byId(editId);confirmBox('¿Eliminar póliza?',`Se borrará la póliza ${p.poliza||'sin número'} de ${p.nombre}, con sus pagos. No se puede deshacer.`,'Sí, eliminar',async()=>{try{await removePoliza(editId);descartar();toast('Póliza eliminada')}catch{toast('No se pudo eliminar')}})});
 $('#nueva').addEventListener('click',()=>openEdit(null));
 $('#edDup').addEventListener('click',()=>{const id=editId,va=()=>{descartar();otraPara(id)};sucio()?preguntaGuardar(va):va()});
@@ -649,7 +763,7 @@ $('#diasAl').addEventListener('change',async e=>{const v=Math.max(1,Math.min(60,
 /* comisiones de meses que vienen, para programar avisos */
 function cobrosFuturos(){
   const hoy=iso(today()),out=[];
-  for(const p of P)if(p.estatus!=='Cancelada')for(const c of cuotas(p))if(c.fecha>hoy&&c.cuenta&&!c.com)out.push({p,key:c.key,fecha:c.fecha,titulo:`Cobrar comisión: ${p.nombre}${p.datos?' – '+p.datos:''}`,cuerpo:`${mesTxt(c.key)}${cuotaCom(p)?' · '+money2(cuotaCom(p)):''}${p.asesor?' · '+p.asesor:''}${p.poliza?' · Póliza '+p.poliza:''}`});
+  for(const p of P)if(viva(p))for(const c of cuotas(p))if(c.fecha>hoy&&c.cuenta&&!c.com)out.push({p,key:c.key,fecha:c.fecha,titulo:`Cobrar comisión: ${p.nombre}${p.datos?' – '+p.datos:''}`,cuerpo:`${mesTxt(c.key)}${cuotaCom(p)?' · '+money2(cuotaCom(p)):''}${p.asesor?' · '+p.asesor:''}${p.poliza?' · Póliza '+p.poliza:''}`});
   return out;
 }
 /* calendario */
@@ -657,7 +771,7 @@ function icsText(){
   const e=s=>String(s||'').replace(/\\/g,'\\\\').replace(/[,;]/g,m=>'\\'+m).replace(/\n/g,'\\n');
   const t=today(),L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Cartera de polizas//ES','CALSCALE:GREGORIAN'];let c=0;
   for(const p of P){
-    const d=parse(p.renovacion);if(!d||p.estatus==='Cancelada')continue;
+    const d=parse(p.renovacion);if(!d||!viva(p))continue;
     const a=new Date(d);a.setDate(a.getDate()-ALERTA);if(a<t)continue;
     const s=`${a.getFullYear()}${pad(a.getMonth()+1)}${pad(a.getDate())}`;c++;
     L.push('BEGIN:VEVENT',`UID:${p.id}-${p.renovacion}@cartera`,`DTSTAMP:${iso(t).replace(/-/g,'')}T000000Z`,`DTSTART:${s}T100000`,`DTEND:${s}T103000`,
@@ -881,7 +995,7 @@ $('#impFile').addEventListener('change',async e=>{
     if(o.personas)p.personas=String(o.personas).split(';').map(x=>{const m=x.trim().match(/^([^(]+?)\s*(?:\(([^|)]*)\|?([^)]*)\))?$/);return m?{nombre:m[1],par:(m[2]||'').trim(),nac:toISODate((m[3]||'').trim())}:null}).filter(Boolean);
     const fo=normForma(o.formaPago);if(fo){p.formaPago=fo;if(FORMAS[fo]>1){p.comDesde=iso(today()).slice(0,8)+'01';if(o.cuotaMonto)p.cuotaMonto=num(o.cuotaMonto);if(o.cuotaCom)p.cuotaCom=num(o.cuotaCom)}}
     if(o.comDep!==undefined)p.comDep=String(o.comDep).trim();
-    if(!['Vigente','Espera de pago','Cancelada'].includes(p.estatus)){const n=norm(p.estatus);p.estatus=n.includes('cancel')?'Cancelada':n.includes('espera')||n.includes('pendiente')?'Espera de pago':'Vigente'}
+    if(!['Vigente','Espera de pago','Inactiva','Cancelada'].includes(p.estatus)){const n=norm(p.estatus);p.estatus=n.includes('inactiv')?'Inactiva':n.includes('cancel')?'Cancelada':n.includes('espera')||n.includes('pendiente')?'Espera de pago':'Vigente'}
     impRows.push(p);
   }
   const sinFecha=impRows.filter(p=>!p.renovacion).length;
@@ -1150,7 +1264,7 @@ function leerPoliza(lines){
   return{o,sug};
 }
 const AUTO_N={nombre:'cliente',poliza:'número de póliza',seguro:'aseguradora',valor:'precio',renovacion:'fin de vigencia',asesor:'asesor',formaPago:'periodicidad',vigDesde:'inicio de vigencia',anio:'año',serie:'número de serie',motor:'motor',placas:'placas',uso:'uso',direccion:'dirección del inmueble',construccion:'tipo de inmueble',suma:'suma asegurada',deducible:'deducible',coaseguro:'coaseguro',beneficiarios:'beneficiarios',tipo:'tipo de seguro',datos:'descripción',cuotaMonto:'pago de cada periodo'};
-let autoPend=null;
+let autoPend=null,autoArch=null;
 const vis=(k,v)=>k==='renovacion'||k==='vigDesde'?fShort(parse(v)):k==='valor'||k==='cuotaMonto'?money2(v):k==='formaPago'?PERL[v]||v:v;
 function ponerAuto(o,ks){
   // el total antes que el pago de cada periodo, para que no se recalcule encima
@@ -1158,7 +1272,16 @@ function ponerAuto(o,ks){
   verClase();
   if(ks.includes('nombre'))F.elements.nombre.dispatchEvent(new Event('change'));
 }
-async function autoLlenar(file){
+/* lo capturado en "Nueva" pasa a la póliza que ya existía, como su renovación */
+function aRenovar(p){
+  editId=p.id;renueva=true;editFiles=[...(p.archivos||[]),...editFiles.filter(f=>!(p.archivos||[]).some(x=>x.id===f.id))];drawFiles();
+  const nv=numVals(p);if(!nv.comPct&&nv.comMonto&&nv.valor)nv.comPct=r2(nv.comMonto/nv.valor*100);
+  if(num(E.valor.value)&&!num(E.comMonto.value)&&nv.comPct){E.comPct.value=E.comPct.value||nv.comPct;autoCom();aCuotas()}
+  for(const k of [...FIELDS,...NUMF]){const e=E[k];if(!e||k==='estatus'||k==='comDesde')continue;if(!e.value.trim()||e.value==='0')e.value=NUMF.includes(k)?nv[k]||'':p[k]??''}
+  if(!leePers().some(x=>x.nombre))dibPers(p.personas||[]);verPlazos();verClase();verCom();
+  $('#edTitle').textContent='Renovar póliza';$('#edExtra').hidden=true;$('#repMsg').hidden=true;
+}
+async function autoLlenar(file,otra){
   const msg=$('#autoMsg'),avisa=t=>{msg.textContent=t};autoPend=null;$('#autoBtn').disabled=true;
   const cual=editId;
   try{
@@ -1166,6 +1289,20 @@ async function autoLlenar(file){
     if(!$('#ovEdit').classList.contains('on')||editId!==cual)return;
     const ks=Object.keys(AUTO_N).filter(k=>o[k]);
     if(!editFiles.some(f=>f.name===file.name))await guardaArchivo(file);
+    /* ¿es la renovación de una que ya tienes? */
+    const act=cual?byId(cual):null,nomb=o.nombre||F.elements.nombre.value.trim(),cand={...o,nombre:nomb};
+    const ant=otra===true||renueva?null:act?(parse(act.renovacion)&&parse(o.renovacion)&&(parse(o.renovacion)-parse(act.renovacion))/DIA>=200?act:null):anteriorDe(cand,null);
+    if(ant){
+      if(!act){const fs=editFiles,nu=nuevos;openEdit(ant.id);editFiles=[...editFiles,...fs];nuevos=nu;drawFiles()}
+      renueva=true;
+      if(!num(E.comPct.value)&&num(E.comMonto.value)&&num(E.valor.value))E.comPct.value=r2(num(E.comMonto.value)/num(E.valor.value)*100);
+      ponerAuto(o,ks.filter(k=>k!=='nombre'&&!(k==='datos'&&E.datos.value)&&!(k==='asesor'&&E.asesor.value)));if(o.personas)dibPers(o.personas);
+      if(!o.vigDesde)E.vigDesde.value=ant.renovacion;
+      verCom();$('#repMsg').hidden=true;$('#edTitle').textContent='Renovar póliza';$('#edExtra').hidden=true;
+      const sinV=!o.valor?'<br><span class="miss">No encontré el precio nuevo: revisa el valor.</span>':'';
+      msg.innerHTML=`<b>Es la renovación de ${esc(ant.nombre)}${ant.datos?' ('+esc(ant.datos)+')':''}.</b> Al guardar quedará vigente hasta el ${esc(fShort(parse(o.renovacion)))} y dejará de salir vencida. Lo anterior pasa a "Años anteriores".${sinV}${act?'':'<br><button type="button" class="ghost" id="noRen">No, es otra póliza</button>'}`;
+      autoArch=file;borrador();return;
+    }
     if(ks.filter(k=>k!=='tipo'&&k!=='seguro').length<1){msg.innerHTML='No pude reconocer los datos en este archivo. <b>Quedó adjunto</b>; captúralos a mano.';return}
     const vacio=k=>{const x=F.elements[k].value.trim();return !x||x==='0'||(!editId&&(k==='tipo'||k==='formaPago'))};
     const pon=ks.filter(vacio),dif=ks.filter(k=>!vacio(k)&&(k==='valor'||k==='cuotaMonto'?Math.abs(num(F.elements[k].value)-o[k])>1:norm(F.elements[k].value)!==norm(o[k]))&&!['nombre','datos','tipo','uso','construccion','beneficiarios'].includes(k)&&!(k==='suma'&&num(F.elements.suma.value)===o.suma));
@@ -1174,33 +1311,43 @@ async function autoLlenar(file){
     const cl=claseDe(F.elements.tipo.value),falta=['nombre','poliza','seguro','valor','renovacion','asesor',...(cl==='auto'?['datos','anio','serie','placas']:cl==='inmueble'?['direccion','suma']:cl==='persona'?['suma']:[])].filter(k=>!F.elements[k].value.trim());
     if(!o.formaPago&&!cual)falta.push('formaPago');
     if(cl==='persona'&&!leePers().length)AUTO_N.pers='personas aseguradas',falta.push('pers');
-    const rep=o.poliza&&P.find(p=>p.id!==editId&&p.poliza&&norm(p.poliza)===norm(o.poliza));
     let h=pon.length?`<b>Llené ${pon.length} datos.</b> Revísalos antes de guardar.${np?` También ${np===1?'la persona asegurada':`las ${np} personas aseguradas`}.`:''}`:'<b>La póliza ya tenía sus datos.</b>';
     if(falta.length)h+=`<br><span class="miss">No encontré: ${falta.map(k=>AUTO_N[k]).join(', ')}.</span>`;
     if(sug.some(k=>pon.includes(k)))h+=`<br>El asesor no venía en la póliza; puse ${esc(o.asesor)} porque es quien llevas con ${esc(o.seguro)}.`;
     if(o.junto&&pon.includes('nombre'))h+=`<br>En la póliza dice "${esc(o.junto)}"; lo puse como tu cliente ${esc(o.nombre)}.`;
     if(!pon.includes('nombre')&&o.enPoliza&&!contiene(o.enPoliza,F.elements.nombre.value)&&!contiene(F.elements.nombre.value,o.enPoliza))h+=`<br><span class="miss">Ojo: la póliza está a nombre de ${esc(o.enPoliza)}.</span>`;
-    if(rep)h+=`<br><span class="miss">Ojo: esa póliza ya está registrada con ${esc(rep.nombre)}.</span>`;
     if(dif.length){autoPend={o,dif};h+=`<br>La póliza dice algo distinto en: ${dif.map(k=>`${AUTO_N[k]} (${esc(vis(k,o[k]))})`).join(', ')}. <button type="button" class="ghost" id="autoUsar">Usar los de la póliza</button>`}
-    msg.innerHTML=h;borrador();
+    msg.innerHTML=h;borrador();avisaRep();
   }catch(e){msg.textContent=e&&e.name==='PasswordException'?'Este PDF tiene contraseña. Ábrelo, guárdalo sin contraseña y súbelo otra vez.':'No se pudo leer el archivo. '+(e&&e.message||'')}
   finally{$('#autoBtn').disabled=false}
 }
 $('#autoBtn').addEventListener('click',()=>$('#autoIn').click());
 $('#autoIn').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)autoLlenar(f)});
-$('#autoMsg').addEventListener('click',e=>{if(e.target.id==='autoUsar'&&autoPend){ponerAuto(autoPend.o,autoPend.dif);autoPend=null;borrador();$('#autoMsg').innerHTML='<b>Listo, puse los datos de la póliza.</b> Revísalos antes de guardar.'}});
+$('#autoMsg').addEventListener('click',e=>{if(e.target.id==='noRen'&&autoArch){const f=autoArch;descartar();openEdit(null);autoLlenar(f,true);return}if(e.target.id==='autoUsar'&&autoPend){ponerAuto(autoPend.o,autoPend.dif);autoPend=null;borrador();$('#autoMsg').innerHTML='<b>Listo, puse los datos de la póliza.</b> Revísalos antes de guardar.'}});
 F.addEventListener('input',e=>{if(e.isTrusted)e.target.classList.remove('auto')});
-const dupKey=p=>p.poliza?'p:'+norm(p.poliza):'n:'+norm(p.nombre)+'|'+norm(p.datos)+'|'+(p.renovacion||'');
-function isDup(p){const k=dupKey(p);return P.some(x=>dupKey(x)===k)}
+function isDup(p){return P.some(x=>misma(x,p))}
 async function doImport(replace){
   const t=Date.now().toString(36);
   let rows=impRows.map((p,i)=>({...p,id:'p'+t+i.toString(36)}));
-  let skipped=0;
+  let skipped=0,renov=0;
   if(replace){await DB.clear('polizas');await DB.clear('archivos');P=[]}
-  else{const before=rows.length;rows=rows.filter(p=>!isDup(p));skipped=before-rows.length}
+  else{
+    const quedan=[],hechas=new Set();
+    for(const p of rows){
+      const a=P.filter(x=>!hechas.has(x.id)&&esRen(p,x)).sort((x,y)=>x.renovacion<y.renovacion?1:-1)[0];
+      if(P.some(x=>misma(x,p)&&!esRen(p,x))){skipped++;continue}
+      if(!a){quedan.push(p);continue}
+      const nv=Object.fromEntries(Object.entries(p).filter(([k,v])=>!['id','archivos','contactado'].includes(k)&&v!==''&&v!==0&&v!==undefined));
+      const n={...a,...nv,id:a.id,contactado:'',historial:cierraPeriodo(a),vigDesde:p.vigDesde||a.renovacion,pagos:[],comisiones:[]};
+      for(const k of ['estadoPago','pagoComision','comDep'])if(!(k in nv))delete n[k];
+      if('estadoPago' in nv||'pagoComision' in nv){delete n.pagos;delete n.comisiones}
+      if(await save(n)){hechas.add(a.id);renov++}
+    }
+    rows=quedan;
+  }
   await DB.putMany('polizas',rows);P=await DB.all('polizas');askPersist();
   close('#ovImp');render();go('avisos');
-  toast(`${rows.length} pólizas importadas${skipped?`, ${skipped} repetidas omitidas`:''}`);
+  toast(`${rows.length} pólizas importadas${renov?`, ${renov} renovada${renov===1?'':'s'}`:''}${skipped?`, ${skipped} repetidas omitidas`:''}`);
 }
 $('#impAdd').addEventListener('click',()=>doImport(false));
 $('#impRep').addEventListener('click',()=>confirmBox('¿Reemplazar todo?',`Se borrarán las ${P.length} pólizas actuales (con sus pagos y archivos) y quedarán solo las ${impRows.length} del Excel.`,'Sí, reemplazar',()=>doImport(true)));
@@ -1291,7 +1438,7 @@ function syncApp(){
   if(!APP)return;
   const out=[];const now=Date.now();
   for(const p of P){
-    const d=parse(p.renovacion);if(!d||p.estatus==='Cancelada')continue;
+    const d=parse(p.renovacion);if(!d||!viva(p))continue;
     const body=`${p.poliza?'Póliza '+p.poliza+' · ':''}${p.seguro||''}. Vence el ${fLong(d)}.`;
     const a=new Date(d);a.setDate(a.getDate()-ALERTA);a.setHours(10,0,0,0);
     if(a.getTime()>now)out.push({id:p.id+'-a',title:`Renovar en ${ALERTA} días: ${p.nombre}${p.datos?' – '+p.datos:''}`,body,at:a.getTime()});
@@ -1453,7 +1600,7 @@ async function entrarCuenta(r){
   do{t=await api({op:'traer',token:r.token,desde:N.rev});for(const d of t.docs){N.revs[d.id]=d.rev;if(d.data===null)continue;if(d.id[0]==='p')nube.push(await leeDoc(k,d));else if(d.id[0]==='m')enM.add(d.id);else if(d.id==='c:app')conf=await leeDoc(k,d)}N.rev=t.rev}while(t.mas);
   const loc=await DB.all('polizas'),arch=await DB.all('archivos'),sobran=[];let juntas=0;
   for(const p of loc){
-    const i=nube.findIndex(x=>x.id===p.id||dupKey(x)===dupKey(p));
+    const i=nube.findIndex(x=>x.id===p.id||misma(x,p));
     if(i<0){nube.push(p);N.pend['p:'+p.id]=nubeN++;continue}
     const u=limpia({...unir(nube[i],p),id:nube[i].id});if(JSON.stringify(u)!==JSON.stringify(nube[i])){nube[i]=u;N.pend['p:'+u.id]=nubeN++}
     if(p.id!==nube[i].id)sobran.push(p.id);juntas++;

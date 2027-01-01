@@ -305,12 +305,18 @@ $('#cfAlt').addEventListener('click',()=>{const f=cfOtra;cfOtra=null;close('#ovC
 /* guarda en "Años anteriores" lo que se pagó del periodo que termina */
 function cierraPeriodo(p){const y=pay(p),c=com(p);return[...(p.historial||[]),{periodo:p.renovacion,valor:y.valor,estado:y.label,pagado:y.pagado,pagos:y.pagos,comision:c.monto,comEstado:c.label,comisiones:c.deps}]}
 async function inactivar(ids){
-  const antes=ids.map(id=>[id,byId(id)?.estatus]).filter(x=>x[1]);let n=0;
-  for(const [id] of antes)if(await save({...byId(id),estatus:'Inactiva'}))n++;
+  const antes=ids.filter(byId).map(id=>[id,byId(id).estatus]);let n=0;
+  for(const [id] of antes)if(await save({...byId(id),estAntes:byId(id).estatus,estatus:'Inactiva'}))n++;
   if(n)toast(n===1?'Pasó a la cartera inactiva':`${n} pólizas pasaron a la cartera inactiva`,async()=>{for(const [id,e] of antes)if(byId(id))await save({...byId(id),estatus:e})});
 }
+/* por si se pasó por error: regresa tal como estaba, sin tocar fechas ni pagos */
+async function regresar(ids){
+  const antes=ids.filter(id=>byId(id)&&!viva(byId(id))).map(id=>[id,byId(id).estatus]);let n=0;
+  for(const [id] of antes){const p=byId(id),e=p.estatus==='Inactiva'&&p.estAntes!==undefined&&!['Inactiva','Cancelada'].includes(p.estAntes)?p.estAntes:'Vigente';if(await save({...p,estatus:e}))n++}
+  if(n)toast(n===1?'Regresó a la cartera activa':`${n} pólizas regresaron a la cartera activa`,async()=>{for(const [id,e] of antes)if(byId(id))await save({...byId(id),estatus:e})});
+}
 function activar(id){
-  const p=byId(id);if(!p)return;const d=parse(p.renovacion),solo=async()=>{if(await save({...byId(id),estatus:'Vigente'}))toast('Regresó a la cartera activa')};
+  const p=byId(id);if(!p)return;const d=parse(p.renovacion),solo=()=>regresar([id]);
   if(d&&d>=today()){solo();return}
   const a=today(),b=today();b.setFullYear(b.getFullYear()+1);
   confirmBox('¿Volvió a contratar?',`Empieza un periodo nuevo del ${fShort(a)} al ${fShort(b)} y lo de antes queda en "Años anteriores". Después revisas el número de póliza, las fechas y el precio.`,'Sí, volvió a contratar',async()=>{
@@ -333,7 +339,7 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('.r [data-a]');if(!b)return;
   const id=b.closest('.r').dataset.id;
   const a=b.dataset.a;
-  if(a==='msg')openMsg(id);else if(a==='baja')inactivar([id]);else if(a==='pay')openPay(id,'pago');else if(a==='com')openPay(id,'com');else if(a==='cobre')cobrar(id,b.closest('.r').dataset.c);else openFicha(id);
+  if(a==='msg')openMsg(id);else if(a==='baja')inactivar([id]);else if(a==='alta')regresar([id]);else if(a==='pay')openPay(id,'pago');else if(a==='com')openPay(id,'com');else if(a==='cobre')cobrar(id,b.closest('.r').dataset.c);else openFicha(id);
 });
 document.querySelectorAll('details.sec').forEach(d=>d.addEventListener('toggle',()=>{d.open?closedSec.delete(d.dataset.k):closedSec.add(d.dataset.k)}));
 document.querySelectorAll('#fils select').forEach(el=>el.addEventListener('change',()=>{FIL[el.dataset.fil]=el.value;render()}));
@@ -429,16 +435,17 @@ function fillPer(){
   $('#peOtra').dataset.otra=ps[0].id;
   const anual=viv.reduce((s,p)=>s+valorOf(p),0),debe=viv.reduce((s,p)=>{const y=pay(p);return s+(y.st==='unk'?0:y.saldo)},0);
   $('#peRes').innerHTML=`<b>${ps.length} póliza${ps.length===1?'':'s'}</b> · ${esc(resumenPer(ps))}${ina?` · ${ina} inactiva${ina===1?'':'s'}`:''}<br>${!viv.length?'Está en la cartera inactiva':anual?`Paga ${money2(r2(anual))} al año`:'Sin montos capturados'}${debe>0?` · <span class="miss">Debe ${money2(r2(debe))}</span>`:''}`;
-  $('#peBaja').hidden=!viv.length;$('#peBaja').textContent=viv.length>1?'Pasar todas a cartera inactiva':'Pasar a cartera inactiva';
+  $('#peReg').hidden=ina<2;$('#peBaja').hidden=!viv.length;$('#peBaja').textContent=viv.length>1?'Pasar todas a cartera inactiva':'Pasar a cartera inactiva';
   $('#peList').innerHTML=ps.map((p,j)=>{const tit=ina&&viv.length&&(j===0||j===viv.length)?`<b class="sep">${j?'Inactivas':'Activas'}</b>`:'';
     const i=info(p),c=com(p),n=nPagos(p),sig=esPlazos(p)?cuotas(p).find(x=>x.cuenta&&!x.pagado):null,v=valorOf(p);
     const paga=n>1?`${perTxt(p)}${cuotaMonto(p)?' · '+money2(r2(cuotaMonto(p)))+(formaDe(p)==='Mensual'?' cada mes':' cada pago'):''}`:`${perTxt(p)}${v?' · '+money2(v):''}`;
-    return tit+`<div class="r pol1${viva(p)?'':' baja'}" data-id="${esc(p.id)}"><button class="main" data-a="ficha"><span class="l1">${esc([p.tipo,p.datos].filter(Boolean).join(' · ')||'Póliza')}</span><span class="l2">${esc(p.seguro||'Sin aseguradora')} · ${p.poliza?esc(p.poliza):'<span class="miss">Sin no. de póliza</span>'}</span><span class="paga">${esc(paga)}</span>${sig?`<span class="l2">${sig.toca?'Debe el pago del':'Siguiente pago:'} ${esc(fShort(sig.d))}</span>`:''}<span class="l2">${i.d?'Vence el '+esc(fShort(i.d)):'Sin fecha de vencimiento'}${viva(p)?' · Cliente: '+esc(pay(p).label.toLowerCase()):''}</span></button><div class="side">${i.cls==='ok'&&viva(p)||i.cls==='sin'?'':`<span class="st ${i.cls}">${esc(i.txt)}</span>`}${!viva(p)?'':comChip(p)}</div></div>`}).join('');
+    return tit+`<div class="r pol1${viva(p)?'':' baja'}" data-id="${esc(p.id)}"><button class="main" data-a="ficha"><span class="l1">${esc([p.tipo,p.datos].filter(Boolean).join(' · ')||'Póliza')}</span><span class="l2">${esc(p.seguro||'Sin aseguradora')} · ${p.poliza?esc(p.poliza):'<span class="miss">Sin no. de póliza</span>'}</span><span class="paga">${esc(paga)}</span>${sig?`<span class="l2">${sig.toca?'Debe el pago del':'Siguiente pago:'} ${esc(fShort(sig.d))}</span>`:''}<span class="l2">${i.d?'Vence el '+esc(fShort(i.d)):'Sin fecha de vencimiento'}${viva(p)?' · Cliente: '+esc(pay(p).label.toLowerCase()):''}</span></button><div class="side">${i.cls==='ok'&&viva(p)||i.cls==='sin'?'':`<span class="st ${i.cls}">${esc(i.txt)}</span>`}${!viva(p)?'<button class="ghost" data-a="alta">Regresar a activa</button>':comChip(p)}</div></div>`}).join('');
   const aj=P.filter(p=>clave(p.nombre)!==perK&&(p.personas||[]).some(x=>clave(x.nombre)===perK));
   $('#peAj').innerHTML=aj.length?`<b>También está asegurado en</b><div class="rows">${aj.map(p=>row(p,true,false)).join('')}</div>`:'';
 }
 function openPer(k){perK=k;fillPer();open('#ovPer');$('#ovPer .sheet').scrollTop=0}
 $('#clList').addEventListener('click',e=>{const b=e.target.closest('[data-per]');if(b)openPer(b.dataset.per)});
+$('#peReg').addEventListener('click',()=>regresar(dePersona(perK).filter(p=>!viva(p)).map(p=>p.id)));
 $('#peBaja').addEventListener('click',()=>inactivar(dePersona(perK).filter(viva).map(p=>p.id)));
 $('#peOtra').addEventListener('click',e=>otraPara(e.currentTarget.dataset.otra));
 $('#fiPer').addEventListener('click',()=>{const p=byId(fichaId);close('#ovFicha');if(p)openPer(clave(p.nombre))});
@@ -455,7 +462,7 @@ function fillFicha(){
   $('#fiState').textContent=!i.d?'Sin fecha de renovación':i.cls==='ok'&&viva(p)?`Renovación ${fShort(i.d)}`:`${i.txt} · ${viva(p)?'renovación':i.dias<0?'venció el':'vence el'} ${fShort(i.d)}`;
   const t=telLink(p.telefono);$('#fiTel').hidden=!t;if(t){$('#fiTel').href=t;$('#fiTel').textContent='Llamar '+p.telefono}
   $('#fiCopy').hidden=!p.poliza;
-  const vv=viva(p);$('#fiRenew').hidden=$('#fiCal').hidden=!vv;$('#fiBaja').hidden=!vv;$('#fiAlta').hidden=vv;$('#fiMsg').textContent=vv?'Enviar recordatorio':'Invitarlo a volver';
+  const vv=viva(p);$('#fiRenew').hidden=$('#fiCal').hidden=!vv;$('#fiBaja').hidden=!vv;$('#fiReg').hidden=vv;$('#fiAlta').hidden=vv||!!(i.d&&i.dias>=0);$('#fiMsg').textContent=vv?'Enviar recordatorio':'Invitarlo a volver';
   const nP=dePersona(clave(p.nombre)).length;$('#fiPer').hidden=nP<2;$('#fiPer').textContent=`Ver sus ${nP} pólizas`;
   const cl=claseDe(p.tipo);
   const kv=[['Seguro',p.tipo],['Vigencia',i.d?`${fShort(parse(p.vigDesde)||new Date(i.d.getFullYear()-1,i.d.getMonth(),i.d.getDate()))} al ${fShort(i.d)}`:''],['Valor',valorOf(p)?money2(valorOf(p)):''],[cl==='auto'?'Auto':'Descripción',p.datos],...(DET[cl]||[]).map(([k,l])=>[l,k==='suma'&&num(p[k])?money2(num(p[k])):p[k]]),...(cl==='persona'?(p.personas||[]).map((x,k)=>[k?'':'Asegurados',x.nombre+(persTxt(x)?` (${persTxt(x)})`:'')]):[]),['Aseguradora',p.seguro],['Estatus',p.estatus],['Asesor',p.asesor],['Periodicidad',p.formaPago==='Contado'?'Anual (un solo pago)':perTxt(p)],['Contactado',p.contactado?fShort(parse(p.contactado)):''],['Comentarios',p.comentarios]].filter(x=>x[1]);
@@ -557,7 +564,7 @@ function openFicha(id){fichaId=id;fillFicha();open('#ovFicha')}
 $('#fiMsg').addEventListener('click',()=>openMsg(fichaId));
 $('#fiEdit').addEventListener('click',()=>{close('#ovFicha');openEdit(fichaId)});
 $('#fiRenew').addEventListener('click',()=>renew(fichaId));
-$('#fiBaja').addEventListener('click',()=>inactivar([fichaId]));$('#fiAlta').addEventListener('click',()=>activar(fichaId));
+$('#fiBaja').addEventListener('click',()=>inactivar([fichaId]));$('#fiReg').addEventListener('click',()=>regresar([fichaId]));$('#fiAlta').addEventListener('click',()=>activar(fichaId));
 $('#fiCopy').addEventListener('click',async()=>{const p=byId(fichaId);try{await navigator.clipboard.writeText(p.poliza);toast('Número de póliza copiado')}catch{toast('No se pudo copiar')}});
 
 /* mensaje */

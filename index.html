@@ -334,6 +334,7 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
     <div class="rows" id="peList"></div>
     <button class="pri" id="peOtra" style="width:100%;margin-top:12px">+ Agregar otra póliza</button>
     <div class="big2"><a class="lk" id="peTel">Llamar</a><a class="lk" id="peWa" target="_blank" rel="noopener">WhatsApp</a></div>
+    <button class="ghost" id="peReg" hidden style="width:100%;margin-top:8px">Regresar todas a cartera activa</button>
     <button class="ghost" id="peBaja" style="width:100%;margin-top:8px"></button>
     <div id="peAj" style="margin-top:16px"></div>
   </div>
@@ -356,7 +357,8 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
       <button class="ghost full" id="fiOtra">+ Otra póliza de este cliente</button>
       <button class="ghost full" id="fiBaja">Pasar a cartera inactiva</button>
       </div></details>
-      <button class="pri full" id="fiAlta" hidden>Volvió a contratar</button>
+      <button class="pri full" id="fiReg" hidden>Regresar a cartera activa</button>
+      <button class="ghost full" id="fiAlta" hidden>Volvió a contratar (fechas nuevas)</button>
     </div>
     <div class="pbox">
       <div class="phd"><b>Comisión</b><span class="pc" id="fiComChip"></span></div>
@@ -582,6 +584,7 @@ main.wrap{padding-top:16px;padding-bottom:16px}
 #boxCta .ojo{background:var(--soft);border-radius:12px;padding:12px;margin:0;color:var(--ink);font-size:14px}
 #boxCta .cerr{margin:0;color:var(--red);font-weight:600;font-size:14px}#boxCta .cerr:empty,#ctaEst:empty{display:none}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--soft);border-radius:14px;padding:4px;margin-bottom:10px}.seg button{border:0;background:transparent;border-radius:11px;min-height:44px;color:var(--mut)}.seg button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:var(--sh)}.carx{width:100%;margin-top:10px}.sep{display:block;margin:6px 2px 8px}.pol1.baja{background:var(--soft)}
+#toast{pointer-events:none}#toast button{pointer-events:auto}
 .peres{margin:4px 0 12px;font-size:16px}.pol1{border:1px solid var(--line)!important;border-radius:14px;margin-bottom:8px;align-items:flex-start}.pol1 .main{gap:2px}.pol1 .paga{font-weight:700;color:var(--accink);font-size:15px}#ovConf .rowb{flex-wrap:wrap}
 .goog{display:flex;align-items:center;justify-content:center;gap:12px;min-height:54px;border-radius:14px;border:1.5px solid var(--line);background:#fff;color:#1f2937;font-weight:700;text-decoration:none;margin-top:10px}
 #boxCta .ojo p{color:var(--ink);margin:0;font-size:15px}#boxCta .ojo b{display:block;font-size:44px;line-height:1.2;text-align:center;color:var(--accink)}#boxCta .cpriv{font-size:13px;margin:12px 0 0}

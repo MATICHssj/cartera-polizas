@@ -360,7 +360,7 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
       <div class="phd"><b>Comisión</b><span class="pc" id="fiComChip"></span></div>
       <div class="note" id="fiComSum"></div>
       <ul class="plist" id="fiComs"></ul>
-      <button class="ghost" id="fiAddCom" style="width:100%">Registrar depósito de comisión</button>
+      <button class="ghost" id="fiAddCom" style="width:100%">Registrar comisión cobrada</button>
     </div>
     <details class="pbox" id="fiHistBox"><summary><b>Años anteriores</b></summary><ul class="plist" id="fiHist"></ul></details>
     <dl class="kv" id="fiKv"></dl>
@@ -459,9 +459,9 @@ dl.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
     <form class="form" id="fPay" novalidate>
       <div class="qk" id="payQk"></div>
       <label>Fecha *<input name="fecha" type="date" required></label>
-      <label>Monto ($) *<input name="monto" inputmode="decimal" required autocomplete="off"></label>
+      <label><span id="payMontoT">Monto ($) *</span><input name="monto" inputmode="decimal" autocomplete="off"></label>
       <label class="w" id="payCuL" hidden>Mes que corresponde<select name="cuota"></select></label>
-      <label id="payPctL">% del valor de la póliza<input name="pct" inputmode="decimal" autocomplete="off"></label>
+      <label id="payPctL"><span id="payPctT">% del valor de la póliza</span><input name="pct" inputmode="decimal" autocomplete="off"></label>
       <label id="payMetL">Forma de pago<select name="metodo"><option>Transferencia</option><option>Efectivo</option><option>Tarjeta</option><option>Depósito en banco</option><option>Domiciliado</option><option>Otro</option></select></label>
       <label class="w">Nota<input name="nota" autocomplete="off" placeholder="Referencia, quién depositó, etc."></label>
     </form>

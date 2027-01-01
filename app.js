@@ -13,7 +13,8 @@ const num=v=>{if(typeof v==='number')return v;const n=parseFloat(String(v??'').r
 const money=n=>'$'+Math.round(n).toLocaleString('es-MX');
 const money2=n=>'$'+n.toLocaleString('es-MX',{minimumFractionDigits:0,maximumFractionDigits:2});
 const valorOf=p=>num(p.valor??p.monto);
-const comOf=p=>({monto:num(p.comMonto??p.comision),pct:num(p.comPct??p.pct),neto:num(p.comNeto??p.neto)});
+/* si solo se capturó el %, el monto sale del valor de la póliza */
+const comOf=p=>{const pct=num(p.comPct??p.pct);return{monto:num(p.comMonto??p.comision)||Math.round(valorOf(p)*pct)/100,pct,neto:num(p.comNeto??p.neto)}};
 /* ===== Forma de pago: contado o en partes (mensual, trimestral…) ===== */
 const FORMAS={Contado:1,Semestral:2,Cuatrimestral:3,Trimestral:4,Bimestral:6,Mensual:12};
 function normForma(v){
@@ -386,7 +387,7 @@ function fillFicha(){
   $('#fiComChip').className='pc '+(c.dep?'paid':c.recibido>0?'part':'none');$('#fiComChip').textContent=c.label;
   $('#fiComSum').textContent=c.plazos?`${c.monto?money2(c.monto)+' cada pago':'Sin monto de comisión capturado'}. Cobrado este periodo: ${money2(c.recibido)}.${c.pend.length?' Falta: '+c.pend.map(x=>mesTxt(x.key)).join(', ')+'.':''}`
     :(c.monto?`Comisión ${money2(c.monto)}${c.pct?' ('+c.pct+'%)':''}`:'Sin monto de comisión capturado')+(c.neto?` · neta ${money2(c.neto)}`:'')+(c.legacy?'. Según tu Excel ya se cobró, sin fecha registrada.':'');
-  $('#fiComs').innerHTML=c.deps.map((x,k)=>`<li><span><b>${money2(num(x.monto))}</b><br><span class="note" style="margin:0">Depositada el ${esc(fShort(parse(x.fecha)))}${x.nota?' · '+esc(x.nota):''}</span></span><button data-delcom="${k}" aria-label="Borrar depósito">✕</button></li>`).join('');
+  $('#fiComs').innerHTML=c.deps.map((x,k)=>`<li><span><b>${num(x.monto)?money2(num(x.monto)):'Cobrada, sin monto'}</b><br><span class="note" style="margin:0">Depositada el ${esc(fShort(parse(x.fecha)))}${x.nota?' · '+esc(x.nota):''}</span></span><button data-delcom="${k}" aria-label="Borrar depósito">✕</button></li>`).join('');
   /* historial */
   const h=p.historial||[];$('#fiHistBox').hidden=!h.length;
   $('#fiHist').innerHTML=[...h].reverse().map(x=>`<li><span><b>Periodo que venció ${esc(x.periodo?fShort(parse(x.periodo)):'')}</b><br><span class="note" style="margin:0">${esc(x.estado)}${x.valor?' · '+money2(x.valor):''}${(x.pagos||[]).length?' · '+(x.pagos||[]).map(q=>money2(num(q.monto))+' el '+fShort(parse(q.fecha))).join(', '):''} · Comisión: ${esc(x.comEstado||'')}</span></span></li>`).join('');
@@ -420,26 +421,28 @@ function openPay(id,mode,cuota){
     FP.elements.cuota.value=cuota||(libres.find(x=>x.cuenta)||libres[0]||{key:''}).key;
     const m=mode==='pago'?cuotaMonto(p):cuotaCom(p);if(m)FP.elements.monto.value=Math.round(m*100)/100;
   }
-  $('#payTitle').textContent=mode==='pago'?'Registrar pago del cliente':'Depósito de comisión';
+  $('#payTitle').textContent=mode==='pago'?'Registrar pago del cliente':'Registrar comisión cobrada';
   $('#paySub').textContent=`${p.nombre}${p.poliza?' · '+p.poliza:''}`;
-  $('#payPctL').hidden=mode!=='pago'||!y.valor||!!cs.length;$('#payMetL').hidden=mode!=='pago';
+  $('#payPctL').hidden=!baseP(p)||(mode==='pago'&&!!cs.length);$('#payPctT').textContent=mode==='pago'?'% del valor de la póliza':'% de comisión';$('#payMontoT').textContent=mode==='pago'?'Monto ($) *':'Monto ($), si ya lo sabes';$('#payMetL').hidden=mode!=='pago';
   let qk=[];
   if(cs.length){/* en partes: el monto ya viene puesto */}
   else if(mode==='pago'){
     const real=('pagos' in p)?y.saldo:y.valor;
     if(y.valor){if(real>0)qk.push([`Todo lo que debe · ${money(real)}`,real]);qk.push(['50%',y.valor/2],['25%',y.valor/4])}
-  }else{const falta=Math.max(0,c.monto-(('comisiones' in p)?c.recibido:0));if(falta)qk.push([`Comisión completa · ${money2(falta)}`,falta])}
+  }else{const falta=r2(Math.max(0,c.monto-(('comisiones' in p)?c.recibido:0)));if(falta)FP.elements.monto.value=falta}
   $('#payQk').innerHTML=qk.map(([l,v])=>`<button type="button" data-v="${v}">${esc(l)}</button>`).join('');
-  $('#payQk').hidden=!qk.length;
+  $('#payQk').hidden=!qk.length;syncPct();
   open('#ovPay');
 }
 $('#payQk').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(!b)return;const v=Math.round(+b.dataset.v*100)/100;FP.elements.monto.value=v;syncPct()});
-function syncPct(){const p=byId(payId),v=p&&valorOf(p);if(v)FP.elements.pct.value=Math.round(num(FP.elements.monto.value)/v*1000)/10}
+/* sobre qué se calcula el %: el valor de la póliza o, en la comisión por partes, lo de cada pago */
+const baseP=p=>!p?0:payMode==='com'&&esPlazos(p)?cuotaMonto(p):valorOf(p);
+function syncPct(){const v=baseP(byId(payId)),m=num(FP.elements.monto.value);if(v)FP.elements.pct.value=m?Math.round(m/v*1000)/10:''}
 FP.elements.monto.addEventListener('input',syncPct);
-FP.elements.pct.addEventListener('input',()=>{const p=byId(payId),v=p&&valorOf(p);if(v)FP.elements.monto.value=Math.round(v*num(FP.elements.pct.value))/100});
+FP.elements.pct.addEventListener('input',()=>{const v=baseP(byId(payId));if(v)FP.elements.monto.value=Math.round(v*num(FP.elements.pct.value))/100||''});
 $('#paySave').addEventListener('click',async()=>{
   if(pagando)return;
-  const m=num(FP.elements.monto.value);if(!FP.elements.fecha.value){falta(FP.elements.fecha,'Escribe la fecha');return}if(m<=0){falta(FP.elements.monto,'Escribe el monto');return}
+  const m=num(FP.elements.monto.value);if(!FP.elements.fecha.value){falta(FP.elements.fecha,'Escribe la fecha');return}if(m<=0&&payMode==='pago'){falta(FP.elements.monto,'Escribe cuánto pagó');return}
   const p=byId(payId);if(!p)return;
   const reg={fecha:FP.elements.fecha.value,monto:m,nota:FP.elements.nota.value.trim()};
   if(esPlazos(p)){if(!FP.elements.cuota.value){toast('Ya están registrados todos los pagos de este periodo');return}reg.cuota=FP.elements.cuota.value}
@@ -448,9 +451,13 @@ $('#paySave').addEventListener('click',async()=>{
     reg.metodo=FP.elements.metodo.value;
     n={...p,pagos:[...(('pagos' in p)?p.pagos:[]),reg]};
     if(pay(n).st==='paid'&&n.estatus==='Espera de pago')n.estatus='Vigente';
-  }else n={...p,comisiones:[...(('comisiones' in p)?p.comisiones:[]),reg]};
+  }else{
+    n={...p,comisiones:[...(('comisiones' in p)?p.comisiones:[]),reg]};
+    // si la póliza no tenía comisión capturada, se queda con esta para la próxima vez
+    if(m&&!comOf(p).monto&&!num(p.cuotaCom)){if(reg.cuota)n.cuotaCom=m;n.comMonto=r2(reg.cuota?m*nPagos(p):m)}
+  }
   pagando=true;const bien=await save(n);pagando=false;
-  if(bien){close('#ovPay');const y=pay(n);toast(payMode==='pago'?(y.st==='paid'&&!y.plazos?'Pago registrado: póliza pagada':`Pago registrado: ${y.label}`):'Depósito de comisión registrado')}
+  if(bien){close('#ovPay');const y=pay(n);toast(payMode==='pago'?(y.st==='paid'&&!y.plazos?'Pago registrado: póliza pagada':`Pago registrado: ${y.label}`):'Comisión registrada')}
 });
 function openFicha(id){fichaId=id;fillFicha();open('#ovFicha')}
 $('#fiMsg').addEventListener('click',()=>openMsg(fichaId));
